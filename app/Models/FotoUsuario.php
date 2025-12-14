@@ -1,0 +1,29 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class FotoUsuario extends Model
+{
+    protected $table = 'fotos_usuarios';
+
+    protected $fillable = [
+        'usuario_id',
+        'ruta_foto',
+        'es_principal',
+        'orden',
+    ];
+
+    protected $casts = [
+        'es_principal' => 'boolean',
+        'created_at' => 'datetime',
+        'updated_at' => 'datetime',
+    ];
+
+    // Relación
+    public function usuario()
+    {
+        return $this->belongsTo(Usuario::class, 'usuario_id');
+    }
+}
