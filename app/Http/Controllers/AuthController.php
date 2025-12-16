@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Usuario;
+use App\Models\UsuarioInteres;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -10,6 +11,17 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    /**
+     * Helper para generar URL completa de la foto
+     */
+    private function getFotoUrl($fotoPath)
+    {
+        if (!$fotoPath) {
+            return null;
+        }
+        return url('storage/' . $fotoPath);
+    }
+
     /**
      * Registrar un nuevo usuario
      */
@@ -63,6 +75,8 @@ class AuthController extends Controller
                     'correo' => $usuario->correo,
                     'genero' => $usuario->genero,
                     'fecha_nacimiento' => $usuario->fecha_nacimiento,
+                    'foto' => $this->getFotoUrl($usuario->foto),
+                    'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
                 ]
             ], 201);
 
@@ -123,8 +137,130 @@ class AuthController extends Controller
                 'genero' => $usuario->genero,
                 'fecha_nacimiento' => $usuario->fecha_nacimiento,
                 'biografia' => $usuario->biografia,
+                'foto' => $this->getFotoUrl($usuario->foto),
+                'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
             ]
         ], 200);
+    }
+
+    /**
+     * Obtener datos del usuario actual
+     */
+    public function getProfile(Request $request)
+    {
+        $usuarioId = $request->usuario_id;
+
+        try {
+            $usuario = Usuario::find($usuarioId);
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'id' => $usuario->id,
+                    'nombre' => $usuario->nombre,
+                    'correo' => $usuario->correo,
+                    'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
+                    'fecha_nacimiento' => $usuario->fecha_nacimiento,
+                    'genero' => $usuario->genero,
+                    'biografia' => $usuario->biografia,
+                    'latitud' => $usuario->latitud,
+                    'longitud' => $usuario->longitud,
+                    'ciudad' => $usuario->ciudad ?? 'No especificada',
+                    'foto' => $this->getFotoUrl($usuario->foto),
+                    'fotos_count' => $usuario->fotos()->count(),
+                ]
+            ], 200);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener perfil',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Actualizar perfil del usuario
+     */
+    public function updateProfile(Request $request)
+    {
+        $usuarioId = $request->usuario_id;
+
+        $validator = Validator::make($request->all(), [
+            'nombre' => 'sometimes|string|max:100',
+            'genero' => 'sometimes|in:hombre,mujer,otro',
+            'biografia' => 'sometimes|string|max:500',
+            'latitud' => 'sometimes|numeric|between:-90,90',
+            'longitud' => 'sometimes|numeric|between:-180,180',
+            'ciudad' => 'sometimes|string|max:100',
+        ], [
+            'nombre.max' => 'El nombre no puede exceder 100 caracteres',
+            'biografia.max' => 'La biografía no puede exceder 500 caracteres',
+            'ciudad.max' => 'La ciudad no puede exceder 100 caracteres',
+            'latitud.between' => 'Latitud inválida',
+            'longitud.between' => 'Longitud inválida',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error de validación',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        try {
+            $usuario = Usuario::find($usuarioId);
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            // Actualizar solo los campos proporcionados
+            $usuario->update($request->only([
+                'nombre',
+                'genero',
+                'biografia',
+                'latitud',
+                'longitud',
+                'ciudad'
+            ]));
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Perfil actualizado exitosamente',
+                'data' => [
+                    'id' => $usuario->id,
+                    'nombre' => $usuario->nombre,
+                    'correo' => $usuario->correo,
+                    'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
+                    'genero' => $usuario->genero,
+                    'biografia' => $usuario->biografia,
+                    'latitud' => $usuario->latitud,
+                    'longitud' => $usuario->longitud,
+                    'ciudad' => $usuario->ciudad,
+                    'foto' => $this->getFotoUrl($usuario->foto),
+                ]
+            ], 200);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al actualizar perfil',
+                'error' => $e->getMessage()
+            ], 500);
+        }
     }
 
     /**
@@ -137,4 +273,168 @@ class AuthController extends Controller
             'message' => 'Sesión cerrada exitosamente'
         ], 200);
     }
+
+    /**
+     * Obtener intereses del usuario
+     */
+    public function getIntereses(Request $request)
+    {
+        $usuarioId = $request->usuario_id;
+
+        try {
+            $usuario = Usuario::find($usuarioId);
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            $intereses = $usuario->intereses()->pluck('interes')->toArray();
+
+            return response()->json([
+                'success' => true,
+                'data' => $intereses
+            ], 200);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener intereses',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Guardar o actualizar intereses del usuario
+     */
+    public function saveIntereses(Request $request)
+    {
+        $usuarioId = $request->usuario_id;
+        $intereses = $request->input('intereses', []);
+
+        $validator = Validator::make($request->all(), [
+            'intereses' => 'array|max:10',
+            'intereses.*' => 'string|max:50'
+        ], [
+            'intereses.max' => 'No puedes seleccionar más de 10 intereses',
+            'intereses.*.max' => 'El interés no puede exceder 50 caracteres'
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error de validación',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        try {
+            $usuario = Usuario::find($usuarioId);
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            // Eliminar intereses anteriores
+            $usuario->intereses()->delete();
+
+            // Agregar nuevos intereses
+            foreach ($intereses as $interes) {
+                UsuarioInteres::create([
+                    'usuario_id' => $usuarioId,
+                    'interes' => $interes
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Intereses guardados exitosamente',
+                'data' => $intereses
+            ], 200);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al guardar intereses',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Actualizar foto de perfil del usuario
+     */
+    public function updateProfilePhoto(Request $request)
+    {
+        $usuarioId = $request->usuario_id;
+
+        // Validar que se envió una foto
+        $validator = Validator::make($request->all(), [
+            'foto' => 'required|image|mimes:jpeg,png,jpg,gif|max:5120' // Máximo 5MB
+        ], [
+            'foto.required' => 'Debes seleccionar una foto',
+            'foto.image' => 'El archivo debe ser una imagen',
+            'foto.mimes' => 'La foto debe ser formato: jpeg, png, jpg o gif',
+            'foto.max' => 'La foto no puede exceder 5MB'
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error de validación',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        try {
+            $usuario = Usuario::find($usuarioId);
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            // Eliminar foto anterior si existe
+            if ($usuario->foto && \Storage::disk('public')->exists($usuario->foto)) {
+                \Storage::disk('public')->delete($usuario->foto);
+            }
+
+            // Guardar nueva foto
+            $foto = $request->file('foto');
+            $nombreArchivo = 'perfil_' . $usuarioId . '_' . time() . '.' . $foto->getClientOriginalExtension();
+            $path = $foto->storeAs('fotos_perfil', $nombreArchivo, 'public');
+
+            // Actualizar usuario con la nueva ruta de la foto
+            $usuario->foto = $path;
+            $usuario->save();
+
+            // Generar URL completa de la foto
+            $fotoUrl = asset('storage/' . $path);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Foto de perfil actualizada exitosamente',
+                'data' => [
+                    'foto_url' => $fotoUrl,
+                    'foto_path' => $path
+                ]
+            ], 200);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al actualizar la foto de perfil',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
 }
+

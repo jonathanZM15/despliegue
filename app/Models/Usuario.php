@@ -15,8 +15,10 @@ class Usuario extends Model
         'fecha_nacimiento',
         'genero',
         'biografia',
+        'foto',
         'latitud',
         'longitud',
+        'ciudad',
         'fcm_token',
         'esta_activo',
     ];
@@ -43,6 +45,11 @@ class Usuario extends Model
     public function preferencias()
     {
         return $this->hasOne(Preferencia::class, 'usuario_id');
+    }
+
+    public function intereses()
+    {
+        return $this->hasMany(UsuarioInteres::class, 'usuario_id');
     }
 
     public function interacciones_origen()
