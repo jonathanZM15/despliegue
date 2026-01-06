@@ -13,13 +13,19 @@ class AuthController extends Controller
 {
     /**
      * Helper para generar URL completa de la foto
+     * Usa la IP del request para que funcione desde dispositivos móviles
      */
     private function getFotoUrl($fotoPath)
     {
         if (!$fotoPath) {
             return null;
         }
-        return url('storage/' . $fotoPath);
+        
+        // Obtener el host desde el request actual (funciona con cualquier IP)
+        $request = request();
+        $host = $request->getSchemeAndHttpHost(); // ej: http://192.168.10.180:8000
+        
+        return $host . '/storage/' . $fotoPath;
     }
 
     /**
@@ -416,8 +422,8 @@ class AuthController extends Controller
             $usuario->foto = $path;
             $usuario->save();
 
-            // Generar URL completa de la foto
-            $fotoUrl = asset('storage/' . $path);
+            // Generar URL completa de la foto usando la IP del request
+            $fotoUrl = $this->getFotoUrl($path);
 
             return response()->json([
                 'success' => true,
