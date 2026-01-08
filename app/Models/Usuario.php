@@ -37,6 +37,11 @@ class Usuario extends Model
     ];
 
     // Relaciones
+    public function roles()
+    {
+        return $this->belongsToMany(Rol::class, 'rol_usuario', 'usuario_id', 'rol_id');
+    }
+
     public function fotos()
     {
         return $this->hasMany(FotoUsuario::class, 'usuario_id');

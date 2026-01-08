@@ -7,6 +7,7 @@ use App\Models\UsuarioInteres;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -72,6 +73,12 @@ class AuthController extends Controller
                 'esta_activo' => true,
             ]);
 
+            // Asignar rol 'usuario' por defecto
+            $rolUsuario = \App\Models\Rol::where('nombre', 'usuario')->first();
+            if ($rolUsuario) {
+                $usuario->roles()->attach($rolUsuario);
+            }
+
             return response()->json([
                 'success' => true,
                 'message' => 'Usuario registrado exitosamente',
@@ -83,6 +90,7 @@ class AuthController extends Controller
                     'fecha_nacimiento' => $usuario->fecha_nacimiento,
                     'foto' => $this->getFotoUrl($usuario->foto),
                     'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
+                    'rol' => 'usuario',
                 ]
             ], 201);
 
@@ -133,6 +141,17 @@ class AuthController extends Controller
             ], 403);
         }
 
+        // Obtener el rol del usuario (si no tiene, asignar 'usuario' por defecto)
+        $rol = $usuario->roles()->first();
+        if (!$rol) {
+            // Si no tiene rol, asignarle el rol 'usuario' por defecto
+            $rolUsuario = \App\Models\Rol::where('nombre', 'usuario')->first();
+            if ($rolUsuario) {
+                $usuario->roles()->attach($rolUsuario);
+                $rol = $rolUsuario;
+            }
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Inicio de sesión exitoso',
@@ -145,6 +164,7 @@ class AuthController extends Controller
                 'biografia' => $usuario->biografia,
                 'foto' => $this->getFotoUrl($usuario->foto),
                 'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
+                'rol' => $rol ? $rol->nombre : 'usuario',
             ]
         ], 200);
     }
@@ -201,7 +221,7 @@ class AuthController extends Controller
         $usuarioId = $request->usuario_id;
 
         $validator = Validator::make($request->all(), [
-            'nombre' => 'sometimes|string|max:100',
+            'nombre' => 'sometimes|string|max:100|unique:usuarios,nombre,' . $usuarioId,
             'genero' => 'sometimes|in:hombre,mujer,otro',
             'biografia' => 'sometimes|string|max:500',
             'latitud' => 'sometimes|numeric|between:-90,90',
@@ -209,6 +229,7 @@ class AuthController extends Controller
             'ciudad' => 'sometimes|string|max:100',
         ], [
             'nombre.max' => 'El nombre no puede exceder 100 caracteres',
+            'nombre.unique' => 'Este nombre de usuario ya está en uso',
             'biografia.max' => 'La biografía no puede exceder 500 caracteres',
             'ciudad.max' => 'La ciudad no puede exceder 100 caracteres',
             'latitud.between' => 'Latitud inválida',
@@ -409,8 +430,8 @@ class AuthController extends Controller
             }
 
             // Eliminar foto anterior si existe
-            if ($usuario->foto && \Storage::disk('public')->exists($usuario->foto)) {
-                \Storage::disk('public')->delete($usuario->foto);
+            if ($usuario->foto && Storage::disk('public')->exists($usuario->foto)) {
+                Storage::disk('public')->delete($usuario->foto);
             }
 
             // Guardar nueva foto
