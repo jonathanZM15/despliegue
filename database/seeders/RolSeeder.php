@@ -14,13 +14,17 @@ class RolSeeder extends Seeder
     {
         $roles = [
             [
-                'nombre' => 'usuario',
-                'descripcion' => 'Usuario regular con acceso a funcionalidades estándar'
+                'nombre' => 'administrador',
+                'descripcion' => 'Administrador con acceso completo al sistema. Puede gestionar usuarios, permisos, ver reportes y tiene acceso a todas las funcionalidades.'
             ],
             [
-                'nombre' => 'administrador',
-                'descripcion' => 'Administrador con acceso completo al sistema'
-            ]
+                'nombre' => 'usuario',
+                'descripcion' => 'Usuario regular de la app. Puede explorar perfiles, dar likes, hacer match, chatear con matches y reportar usuarios/problemas.'
+            ],
+            [
+                'nombre' => 'soporte',
+                'descripcion' => 'Personal de soporte. Puede explorar la app, ver y gestionar reportes de usuarios, y ver su perfil.'
+            ],
         ];
 
         foreach ($roles as $rol) {
@@ -29,5 +33,7 @@ class RolSeeder extends Seeder
                 ['descripcion' => $rol['descripcion']]
             );
         }
+
+        $this->command->info('✅ Roles creados: administrador, usuario, soporte');
     }
 }

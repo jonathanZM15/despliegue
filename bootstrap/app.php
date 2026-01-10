@@ -14,6 +14,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'user.session' => \App\Http\Middleware\UserSessionMiddleware::class,
+            'permiso' => \App\Http\Middleware\VerificarPermiso::class,
+            'menu' => \App\Http\Middleware\VerificarMenu::class,
+            'admin' => \App\Http\Middleware\VerificarAdmin::class,
+            'soporte' => \App\Http\Middleware\VerificarSoporte::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

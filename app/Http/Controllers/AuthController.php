@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Usuario;
 use App\Models\UsuarioInteres;
+use App\Services\PermisoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -73,11 +74,9 @@ class AuthController extends Controller
                 'esta_activo' => true,
             ]);
 
-            // Asignar rol 'usuario' por defecto
-            $rolUsuario = \App\Models\Rol::where('nombre', 'usuario')->first();
-            if ($rolUsuario) {
-                $usuario->roles()->attach($rolUsuario);
-            }
+            // Asignar rol 'usuario' por defecto y sus permisos
+            $permisoService = app(PermisoService::class);
+            $permisoService->asignarRolConPermisos($usuario, 'usuario');
 
             return response()->json([
                 'success' => true,
@@ -144,13 +143,15 @@ class AuthController extends Controller
         // Obtener el rol del usuario (si no tiene, asignar 'usuario' por defecto)
         $rol = $usuario->roles()->first();
         if (!$rol) {
-            // Si no tiene rol, asignarle el rol 'usuario' por defecto
-            $rolUsuario = \App\Models\Rol::where('nombre', 'usuario')->first();
-            if ($rolUsuario) {
-                $usuario->roles()->attach($rolUsuario);
-                $rol = $rolUsuario;
-            }
+            // Si no tiene rol, asignarle el rol 'usuario' por defecto con permisos
+            $permisoService = app(PermisoService::class);
+            $permisoService->asignarRolConPermisos($usuario, 'usuario');
+            $rol = $usuario->roles()->first();
         }
+
+        // Obtener menús y permisos del usuario
+        $permisoService = app(PermisoService::class);
+        $permisosData = $permisoService->obtenerMenusYPermisos($usuario);
 
         return response()->json([
             'success' => true,
@@ -165,6 +166,8 @@ class AuthController extends Controller
                 'foto' => $this->getFotoUrl($usuario->foto),
                 'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
                 'rol' => $rol ? $rol->nombre : 'usuario',
+                'menus' => $permisosData['menus'],
+                'permisos' => $permisosData['permisos'],
             ]
         ], 200);
     }

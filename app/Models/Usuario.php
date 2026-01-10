@@ -98,4 +98,87 @@ class Usuario extends Model
             'usuario_origen_id'
         )->where('es_match', true);
     }
+
+    // ============ NUEVAS RELACIONES PARA PERMISOS ============
+
+    public function permisos()
+    {
+        return $this->belongsToMany(Permiso::class, 'usuario_permiso', 'usuario_id', 'permiso_id')
+            ->withPivot('activo')
+            ->withTimestamps();
+    }
+
+    public function permisosActivos()
+    {
+        return $this->permisos()->wherePivot('activo', true);
+    }
+
+    public function notificaciones()
+    {
+        return $this->hasMany(Notificacion::class, 'usuario_id');
+    }
+
+    public function notificacionesNoLeidas()
+    {
+        return $this->notificaciones()->where('leida', false);
+    }
+
+    public function conversaciones()
+    {
+        return Conversacion::where('usuario1_id', $this->id)
+            ->orWhere('usuario2_id', $this->id);
+    }
+
+    // ============ MÉTODOS AUXILIARES DE PERMISOS ============
+
+    /**
+     * Verificar si el usuario tiene un permiso específico
+     */
+    public function tienePermiso($codigoPermiso)
+    {
+        return $this->permisosActivos()
+            ->where('codigo', $codigoPermiso)
+            ->exists();
+    }
+
+    /**
+     * Verificar si el usuario tiene acceso a un menú
+     */
+    public function tieneAccesoMenu($codigoMenu)
+    {
+        return $this->permisosActivos()
+            ->whereHas('menu', function ($query) use ($codigoMenu) {
+                $query->where('codigo', $codigoMenu);
+            })
+            ->exists();
+    }
+
+    /**
+     * Obtener los menús a los que tiene acceso
+     */
+    public function getMenusPermitidos()
+    {
+        $permisosActivos = $this->permisosActivos()->with('menu')->get();
+        
+        return $permisosActivos->pluck('menu')
+            ->unique('id')
+            ->sortBy('orden')
+            ->values();
+    }
+
+    /**
+     * Verificar si es administrador
+     */
+    public function esAdmin()
+    {
+        return $this->roles()->where('nombre', 'administrador')->exists();
+    }
+
+    /**
+     * Verificar si es soporte
+     */
+    public function esSoporte()
+    {
+        return $this->roles()->where('nombre', 'soporte')->exists();
+    }
 }

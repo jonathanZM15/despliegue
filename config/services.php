@@ -35,4 +35,17 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Firebase Cloud Messaging (FCM)
+    |--------------------------------------------------------------------------
+    |
+    | Configuración para envío de notificaciones push a través de FCM.
+    | Obtén la server key desde: Firebase Console > Project Settings > Cloud Messaging
+    |
+    */
+    'fcm' => [
+        'server_key' => env('FCM_SERVER_KEY'),
+    ],
+
 ];

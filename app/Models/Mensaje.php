@@ -9,6 +9,7 @@ class Mensaje extends Model
     protected $table = 'mensajes';
 
     protected $fillable = [
+        'conversacion_id',
         'emisor_id',
         'receptor_id',
         'contenido',
@@ -22,6 +23,11 @@ class Mensaje extends Model
     ];
 
     // Relaciones
+    public function conversacion()
+    {
+        return $this->belongsTo(Conversacion::class, 'conversacion_id');
+    }
+
     public function emisor()
     {
         return $this->belongsTo(Usuario::class, 'emisor_id');

@@ -24,13 +24,45 @@ class Interaccion extends Model
     ];
 
     // Relaciones
-    public function usuario_origen()
+    public function usuarioOrigen()
     {
         return $this->belongsTo(Usuario::class, 'usuario_origen_id');
     }
 
-    public function usuario_destino()
+    public function usuarioDestino()
     {
         return $this->belongsTo(Usuario::class, 'usuario_destino_id');
+    }
+
+    // Alias para compatibilidad
+    public function usuario_origen()
+    {
+        return $this->usuarioOrigen();
+    }
+
+    public function usuario_destino()
+    {
+        return $this->usuarioDestino();
+    }
+
+    // Scopes
+    public function scopeLikes($query)
+    {
+        return $query->where('tipo', 'like');
+    }
+
+    public function scopeMatches($query)
+    {
+        return $query->where('es_match', true);
+    }
+
+    public function scopeDelUsuario($query, $usuarioId)
+    {
+        return $query->where('usuario_origen_id', $usuarioId);
+    }
+
+    public function scopeParaUsuario($query, $usuarioId)
+    {
+        return $query->where('usuario_destino_id', $usuarioId);
     }
 }
