@@ -26,6 +26,10 @@ Route::middleware('user.session')->group(function () {
     Route::patch('/profile', [AuthController::class, 'updateProfile']);
     Route::post('/profile/photo', [AuthController::class, 'updateProfilePhoto']);
     
+    // -------- PUBLICACIONES --------
+    Route::post('/publicaciones', [AuthController::class, 'uploadPublication']);
+    Route::get('/publicaciones/{usuarioId}', [AuthController::class, 'getPublications']);
+    
     // -------- INTERESES --------
     Route::get('/intereses', [AuthController::class, 'getIntereses']);
     Route::post('/intereses', [AuthController::class, 'saveIntereses']);

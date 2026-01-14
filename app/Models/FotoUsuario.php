@@ -13,6 +13,7 @@ class FotoUsuario extends Model
         'ruta_foto',
         'es_principal',
         'orden',
+        'descripcion',
     ];
 
     protected $casts = [

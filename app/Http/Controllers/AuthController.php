@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Usuario;
 use App\Models\UsuarioInteres;
+use App\Models\FotoUsuario;
 use App\Services\PermisoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -466,5 +467,123 @@ class AuthController extends Controller
             ], 500);
         }
     }
-}
 
+    /**
+     * Subir una nueva publicación (foto con descripción opcional)
+     */
+    public function uploadPublication(Request $request)
+    {
+        $usuarioId = $request->usuario_id;
+
+        $validator = Validator::make($request->all(), [
+            'foto' => 'required|image|mimes:jpeg,png,jpg,gif|max:5120',
+            'descripcion' => 'nullable|string|max:500'
+        ], [
+            'foto.required' => 'Debes seleccionar una foto',
+            'foto.image' => 'El archivo debe ser una imagen',
+            'foto.mimes' => 'La foto debe ser formato: jpeg, png, jpg o gif',
+            'foto.max' => 'La foto no puede exceder 5MB',
+            'descripcion.max' => 'La descripción no puede exceder 500 caracteres'
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error de validación',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        try {
+            $usuario = Usuario::find($usuarioId);
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            // Guardar la foto
+            $foto = $request->file('foto');
+            $nombreArchivo = 'pub_' . $usuarioId . '_' . time() . '.' . $foto->getClientOriginalExtension();
+            $path = $foto->storeAs('publicaciones', $nombreArchivo, 'public');
+
+            // Obtener el último orden
+            $ultimoOrden = FotoUsuario::where('usuario_id', $usuarioId)->max('orden') ?? 0;
+
+            // Crear registro en fotos_usuarios
+            $fotoUsuario = FotoUsuario::create([
+                'usuario_id' => $usuarioId,
+                'ruta_foto' => $path,
+                'es_principal' => false,
+                'orden' => $ultimoOrden + 1,
+                'descripcion' => $request->descripcion ?? null
+            ]);
+
+            // Generar URL completa
+            $fotoUrl = $this->getFotoUrl($path);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Publicación subida exitosamente',
+                'data' => [
+                    'id' => $fotoUsuario->id,
+                    'foto_url' => $fotoUrl,
+                    'foto_path' => $path,
+                    'descripcion' => $fotoUsuario->descripcion,
+                    'created_at' => $fotoUsuario->created_at
+                ]
+            ], 201);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al subir la publicación',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Obtener publicaciones de un usuario
+     */
+    public function getPublications(Request $request, $usuarioId)
+    {
+        try {
+            $usuario = Usuario::find($usuarioId);
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            $publicaciones = FotoUsuario::where('usuario_id', $usuarioId)
+                ->orderBy('created_at', 'desc')
+                ->get()
+                ->map(function ($foto) {
+                    return [
+                        'id' => $foto->id,
+                        'foto_url' => $this->getFotoUrl($foto->ruta_foto),
+                        'descripcion' => $foto->descripcion,
+                        'es_principal' => $foto->es_principal,
+                        'created_at' => $foto->created_at
+                    ];
+                });
+
+            return response()->json([
+                'success' => true,
+                'data' => $publicaciones
+            ], 200);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener publicaciones',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+}
