@@ -33,6 +33,29 @@ class NotificacionService
     }
 
     /**
+     * Notificar al emisor que su like fue rechazado (respuesta negativa).
+     */
+    public function notificarRechazoLike(Usuario $usuarioQueRechaza, Usuario $usuarioEmisor)
+    {
+        $notificacion = $this->crearNotificacion(
+            usuarioId: $usuarioEmisor->id,
+            usuarioOrigenId: $usuarioQueRechaza->id,
+            tipo: 'like_rechazado',
+            titulo: '❌ Solicitud rechazada',
+            mensaje: "{$usuarioQueRechaza->nombre} rechazó tu solicitud",
+            data: [
+                'usuario_id' => $usuarioQueRechaza->id,
+                'usuario_nombre' => $usuarioQueRechaza->nombre,
+                'usuario_foto' => $usuarioQueRechaza->foto,
+            ]
+        );
+
+        $this->enviarPush($usuarioEmisor, $notificacion);
+
+        return $notificacion;
+    }
+
+    /**
      * Crear y enviar notificación de MATCH (a ambos usuarios)
      */
     public function notificarMatch(Usuario $usuario1, Usuario $usuario2, $matchId = null)

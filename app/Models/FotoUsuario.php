@@ -27,4 +27,9 @@ class FotoUsuario extends Model
     {
         return $this->belongsTo(Usuario::class, 'usuario_id');
     }
+
+    public function likes()
+    {
+        return $this->hasMany(PublicacionLike::class, 'foto_usuario_id');
+    }
 }

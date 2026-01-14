@@ -7,6 +7,7 @@ use App\Http\Controllers\PermisoController;
 use App\Http\Controllers\NotificacionController;
 use App\Http\Controllers\InteraccionController;
 use App\Http\Controllers\ConversacionController;
+use App\Http\Controllers\MensajeController;
 
 // ============================================================
 // RUTAS PÚBLICAS (sin autenticación)
@@ -29,6 +30,15 @@ Route::middleware('user.session')->group(function () {
     // -------- PUBLICACIONES --------
     Route::post('/publicaciones', [AuthController::class, 'uploadPublication']);
     Route::get('/publicaciones/{usuarioId}', [AuthController::class, 'getPublications']);
+    Route::get('/publicaciones/{usuarioId}/stats', [AuthController::class, 'getPublicationStats']);
+    Route::post('/publicaciones/{publicacionId}/like', [AuthController::class, 'togglePublicationLike']);
+
+    // -------- EXPLORAR --------
+    Route::get('/explorar', [AuthController::class, 'getExploreProfiles']);
+
+    // -------- USUARIOS (perfil público) --------
+    Route::get('/usuarios/{usuarioId}', [AuthController::class, 'getUserById']);
+    Route::get('/usuarios/{usuarioId}/intereses', [AuthController::class, 'getUserInteresesById']);
     
     // -------- INTERESES --------
     Route::get('/intereses', [AuthController::class, 'getIntereses']);
@@ -58,6 +68,9 @@ Route::middleware('user.session')->group(function () {
     Route::get('/conversaciones/no-leidos', [ConversacionController::class, 'contarNoLeidos']);
     Route::get('/conversaciones/{id}', [ConversacionController::class, 'show']);
     Route::post('/conversaciones/{id}/mensaje', [ConversacionController::class, 'enviarMensaje']);
+
+    // -------- MENSAJES (MEDIA) --------
+    Route::get('/mensajes/{id}/foto', [MensajeController::class, 'foto']);
     
     // -------- ADMIN (solo administradores) --------
     Route::prefix('admin')->group(function () {

@@ -169,6 +169,13 @@ class InteraccionController extends Controller
             ], 400);
         }
 
+        // Si el usuario destino me dio like antes, esto es una "respuesta" (rechazo)
+        $likePrevio = Interaccion::where('usuario_origen_id', $usuarioDestinoId)
+            ->where('usuario_destino_id', $usuarioOrigenId)
+            ->where('tipo', 'like')
+            ->where('es_match', false)
+            ->first();
+
         // Crear la interacción de dislike
         $interaccion = Interaccion::create([
             'usuario_origen_id' => $usuarioOrigenId,
@@ -176,6 +183,15 @@ class InteraccionController extends Controller
             'tipo' => 'dislike',
             'es_match' => false,
         ]);
+
+        // Notificar al emisor del like si corresponde
+        if ($likePrevio) {
+            $usuarioQueRechaza = Usuario::find($usuarioOrigenId);
+            $usuarioEmisor = Usuario::find($usuarioDestinoId);
+            if ($usuarioQueRechaza && $usuarioEmisor) {
+                $this->notificacionService->notificarRechazoLike($usuarioQueRechaza, $usuarioEmisor);
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -217,10 +233,12 @@ class InteraccionController extends Controller
                         'id' => $like->usuarioOrigen->id,
                         'nombre' => $like->usuarioOrigen->nombre,
                         'foto' => $like->usuarioOrigen->foto,
+                        'foto_url' => $this->storageUrl($like->usuarioOrigen->foto),
                         'biografia' => $like->usuarioOrigen->biografia,
                         'ciudad' => $like->usuarioOrigen->ciudad,
                     ],
                     'fecha' => $like->created_at->toISOString(),
+                    'tiempo_relativo' => $like->created_at->diffForHumans(),
                 ];
             }),
             'count' => $likes->count(),
@@ -266,6 +284,7 @@ class InteraccionController extends Controller
                     'id' => $usuario->id,
                     'nombre' => $usuario->nombre,
                     'foto' => $usuario->foto,
+                    'foto_url' => $this->storageUrl($usuario->foto),
                     'biografia' => $usuario->biografia,
                     'ciudad' => $usuario->ciudad,
                     'conversacion_id' => $conversacion?->id,

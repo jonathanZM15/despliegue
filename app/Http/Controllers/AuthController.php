@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Usuario;
 use App\Models\UsuarioInteres;
 use App\Models\FotoUsuario;
+use App\Models\PublicacionLike;
 use App\Services\PermisoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -20,15 +21,7 @@ class AuthController extends Controller
      */
     private function getFotoUrl($fotoPath)
     {
-        if (!$fotoPath) {
-            return null;
-        }
-        
-        // Obtener el host desde el request actual (funciona con cualquier IP)
-        $request = request();
-        $host = $request->getSchemeAndHttpHost(); // ej: http://192.168.10.180:8000
-        
-        return $host . '/storage/' . $fotoPath;
+        return $this->storageUrl($fotoPath);
     }
 
     /**
@@ -153,6 +146,14 @@ class AuthController extends Controller
         // Obtener menús y permisos del usuario
         $permisoService = app(PermisoService::class);
         $permisosData = $permisoService->obtenerMenusYPermisos($usuario);
+
+        // Marcar usuario como en línea (presencia simple)
+        try {
+            $usuario->en_linea = true;
+            $usuario->save();
+        } catch (\Exception $e) {
+            // No bloquear login si falla el update de presencia
+        }
 
         return response()->json([
             'success' => true,
@@ -299,10 +300,144 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
+        // Presencia simple: si llega usuario_id, marcar como fuera de línea
+        $usuarioId = $request->input('usuario_id');
+        if ($usuarioId) {
+            try {
+                $usuario = Usuario::find($usuarioId);
+                if ($usuario) {
+                    $usuario->en_linea = false;
+                    $usuario->save();
+                }
+            } catch (\Exception $e) {
+                // No bloquear logout
+            }
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Sesión cerrada exitosamente'
         ], 200);
+    }
+
+    /**
+     * Explorar perfiles reales
+     * - Excluye al usuario logeado
+     * - Excluye roles administrador/soporte
+     * - Devuelve foto de perfil, nombre, edad, ciudad y estatus en_linea
+     */
+    public function getExploreProfiles(Request $request)
+    {
+        $viewerId = $request->usuario_id;
+
+        try {
+            $perfiles = Usuario::query()
+                ->where('id', '!=', $viewerId)
+                ->whereDoesntHave('roles', function ($q) {
+                    $q->whereIn('nombre', ['administrador', 'soporte']);
+                })
+                ->orderBy('created_at', 'desc')
+                ->get()
+                ->map(function ($u) {
+                    return [
+                        'id' => $u->id,
+                        'nombre' => $u->nombre,
+                        'edad' => \Carbon\Carbon::parse($u->fecha_nacimiento)->age,
+                        'ciudad' => $u->ciudad ?? 'No especificada',
+                        'foto_url' => $this->getFotoUrl($u->foto),
+                        'en_linea' => (bool) ($u->en_linea ?? false),
+                    ];
+                });
+
+            return response()->json([
+                'success' => true,
+                'data' => $perfiles,
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener perfiles',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Obtener perfil de un usuario por ID (solo lectura)
+     * - Excluye roles administrador/soporte
+     */
+    public function getUserById(Request $request, $usuarioId)
+    {
+        try {
+            $usuario = Usuario::where('id', $usuarioId)
+                ->whereDoesntHave('roles', function ($q) {
+                    $q->whereIn('nombre', ['administrador', 'soporte']);
+                })
+                ->first();
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'id' => $usuario->id,
+                    'nombre' => $usuario->nombre,
+                    'edad' => \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age,
+                    'fecha_nacimiento' => $usuario->fecha_nacimiento,
+                    'genero' => $usuario->genero,
+                    'biografia' => $usuario->biografia,
+                    'ciudad' => $usuario->ciudad ?? 'No especificada',
+                    'foto_url' => $this->getFotoUrl($usuario->foto),
+                    'en_linea' => (bool) ($usuario->en_linea ?? false),
+                ]
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener usuario',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Obtener intereses de un usuario por ID (solo lectura)
+     * - Excluye roles administrador/soporte
+     */
+    public function getUserInteresesById(Request $request, $usuarioId)
+    {
+        try {
+            $usuario = Usuario::where('id', $usuarioId)
+                ->whereDoesntHave('roles', function ($q) {
+                    $q->whereIn('nombre', ['administrador', 'soporte']);
+                })
+                ->first();
+
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            $intereses = $usuario->intereses()->pluck('interes')->toArray();
+
+            return response()->json([
+                'success' => true,
+                'data' => $intereses,
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener intereses del usuario',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
@@ -476,9 +611,12 @@ class AuthController extends Controller
         $usuarioId = $request->usuario_id;
 
         $validator = Validator::make($request->all(), [
+            'usuario_id' => 'required|exists:usuarios,id',
             'foto' => 'required|image|mimes:jpeg,png,jpg,gif|max:5120',
             'descripcion' => 'nullable|string|max:500'
         ], [
+            'usuario_id.required' => 'usuario_id es obligatorio',
+            'usuario_id.exists' => 'Usuario no encontrado',
             'foto.required' => 'Debes seleccionar una foto',
             'foto.image' => 'El archivo debe ser una imagen',
             'foto.mimes' => 'La foto debe ser formato: jpeg, png, jpg o gif',
@@ -560,15 +698,25 @@ class AuthController extends Controller
                 ], 404);
             }
 
+            $viewerId = $request->query('viewer_id');
+
             $publicaciones = FotoUsuario::where('usuario_id', $usuarioId)
+                ->withCount('likes')
                 ->orderBy('created_at', 'desc')
                 ->get()
-                ->map(function ($foto) {
+                ->map(function ($foto) use ($viewerId) {
+                    $likedByMe = false;
+                    if ($viewerId) {
+                        $likedByMe = $foto->likes()->where('usuario_id', $viewerId)->exists();
+                    }
+
                     return [
                         'id' => $foto->id,
                         'foto_url' => $this->getFotoUrl($foto->ruta_foto),
                         'descripcion' => $foto->descripcion,
                         'es_principal' => $foto->es_principal,
+                        'likes_count' => (int) ($foto->likes_count ?? 0),
+                        'liked_by_me' => (bool) $likedByMe,
                         'created_at' => $foto->created_at
                     ];
                 });
@@ -582,6 +730,112 @@ class AuthController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al obtener publicaciones',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Stats de publicaciones calculadas en PostgreSQL
+     * - publicaciones_count: COUNT(*) en fotos_usuarios
+     * - likes_total: COUNT(*) en publicacion_likes (join por fotos_usuarios)
+     */
+    public function getPublicationStats(Request $request, $usuarioId)
+    {
+        try {
+            $usuario = Usuario::find($usuarioId);
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            $publicacionesCount = FotoUsuario::where('usuario_id', $usuarioId)->count();
+
+            $likesTotal = PublicacionLike::join('fotos_usuarios', 'publicacion_likes.foto_usuario_id', '=', 'fotos_usuarios.id')
+                ->where('fotos_usuarios.usuario_id', $usuarioId)
+                ->count();
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'usuario_id' => (int) $usuarioId,
+                    'publicaciones_count' => (int) $publicacionesCount,
+                    'likes_total' => (int) $likesTotal,
+                ]
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener stats de publicaciones',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Dar/Quitar like a una publicación
+     */
+    public function togglePublicationLike(Request $request, $publicacionId)
+    {
+        $usuarioId = $request->usuario_id;
+
+        $validator = Validator::make($request->all(), [
+            'usuario_id' => 'required|exists:usuarios,id',
+        ], [
+            'usuario_id.required' => 'usuario_id es obligatorio',
+            'usuario_id.exists' => 'Usuario no encontrado',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error de validación',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        try {
+            $publicacion = FotoUsuario::find($publicacionId);
+
+            if (!$publicacion) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Publicación no encontrada'
+                ], 404);
+            }
+
+            $existing = PublicacionLike::where('foto_usuario_id', $publicacionId)
+                ->where('usuario_id', $usuarioId)
+                ->first();
+
+            $liked = false;
+            if ($existing) {
+                $existing->delete();
+                $liked = false;
+            } else {
+                PublicacionLike::create([
+                    'foto_usuario_id' => $publicacionId,
+                    'usuario_id' => $usuarioId,
+                ]);
+                $liked = true;
+            }
+
+            $likesCount = PublicacionLike::where('foto_usuario_id', $publicacionId)->count();
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'publicacion_id' => (int) $publicacionId,
+                    'liked' => (bool) $liked,
+                    'likes_count' => (int) $likesCount,
+                ]
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al actualizar like',
                 'error' => $e->getMessage()
             ], 500);
         }

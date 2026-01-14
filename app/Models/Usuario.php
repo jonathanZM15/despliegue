@@ -21,6 +21,7 @@ class Usuario extends Model
         'ciudad',
         'fcm_token',
         'esta_activo',
+        'en_linea',
     ];
 
     protected $hidden = [
@@ -32,6 +33,7 @@ class Usuario extends Model
         'latitud' => 'float',
         'longitud' => 'float',
         'esta_activo' => 'boolean',
+        'en_linea' => 'boolean',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];

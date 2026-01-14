@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Conversacion;
 use App\Models\Mensaje;
 use App\Models\Usuario;
+use App\Models\Interaccion;
 use App\Services\NotificacionService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Storage;
 
 class ConversacionController extends Controller
 {
@@ -31,7 +33,7 @@ class ConversacionController extends Controller
                     ->orWhere('usuario2_id', $usuarioId);
             })
             ->where('activa', true)
-            ->with(['usuario1:id,nombre,foto', 'usuario2:id,nombre,foto'])
+            ->with(['usuario1:id,nombre,foto,en_linea', 'usuario2:id,nombre,foto,en_linea'])
             ->orderBy('updated_at', 'desc')
             ->get();
 
@@ -57,9 +59,12 @@ class ConversacionController extends Controller
                         'id' => $otroUsuario->id,
                         'nombre' => $otroUsuario->nombre,
                         'foto' => $otroUsuario->foto,
+                        'foto_url' => $this->storageUrl($otroUsuario->foto),
+                        'en_linea' => (bool) ($otroUsuario->en_linea ?? false),
                     ],
                     'ultimo_mensaje' => $ultimoMensaje ? [
-                        'contenido' => $ultimoMensaje->contenido,
+                        'tipo' => $ultimoMensaje->tipo ?? 'texto',
+                        'contenido' => ($ultimoMensaje->tipo ?? 'texto') === 'foto' ? '📷 Foto' : $ultimoMensaje->contenido,
                         'es_mio' => $ultimoMensaje->emisor_id == $usuarioId,
                         'fecha' => $ultimoMensaje->created_at->toISOString(),
                         'tiempo_relativo' => $ultimoMensaje->created_at->diffForHumans(),
@@ -69,6 +74,20 @@ class ConversacionController extends Controller
                 ];
             }),
         ]);
+    }
+
+    private function tieneMatchActivo(int $usuarioA, int $usuarioB): bool
+    {
+        return Interaccion::where('usuario_origen_id', $usuarioA)
+                ->where('usuario_destino_id', $usuarioB)
+                ->where('tipo', 'like')
+                ->where('es_match', true)
+                ->exists()
+            && Interaccion::where('usuario_origen_id', $usuarioB)
+                ->where('usuario_destino_id', $usuarioA)
+                ->where('tipo', 'like')
+                ->where('es_match', true)
+                ->exists();
     }
 
     /**
@@ -97,6 +116,14 @@ class ConversacionController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Esta conversación ya no está activa',
+            ], 403);
+        }
+
+        $otroUsuarioId = $conversacion->getOtroUsuarioId($usuarioId);
+        if (!$this->tieneMatchActivo((int) $usuarioId, (int) $otroUsuarioId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No puedes ver esta conversación sin un match activo',
             ], 403);
         }
 
@@ -129,11 +156,16 @@ class ConversacionController extends Controller
                     'id' => $otroUsuario->id,
                     'nombre' => $otroUsuario->nombre,
                     'foto' => $otroUsuario->foto,
+                    'foto_url' => $this->storageUrl($otroUsuario->foto),
                 ],
                 'mensajes' => $mensajes->map(function ($msg) use ($usuarioId) {
                     return [
                         'id' => $msg->id,
+                        'tipo' => $msg->tipo ?? 'texto',
                         'contenido' => $msg->contenido,
+                        'foto_url' => ($msg->tipo ?? 'texto') === 'foto'
+                            ? (request()->getSchemeAndHttpHost() . '/api/mensajes/' . $msg->id . '/foto?usuario_id=' . $usuarioId)
+                            : null,
                         'es_mio' => $msg->emisor_id == $usuarioId,
                         'leido' => $msg->leido,
                         'created_at' => $msg->created_at->toISOString(),
@@ -151,10 +183,6 @@ class ConversacionController extends Controller
      */
     public function enviarMensaje(Request $request, int $id): JsonResponse
     {
-        $request->validate([
-            'contenido' => 'required|string|max:1000',
-        ]);
-
         $usuarioId = $request->input('usuario_id');
 
         $conversacion = Conversacion::where('id', $id)
@@ -180,12 +208,42 @@ class ConversacionController extends Controller
 
         $receptorId = $conversacion->getOtroUsuarioId($usuarioId);
 
+        if (!$this->tieneMatchActivo((int) $usuarioId, (int) $receptorId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No puedes chatear sin un match activo',
+            ], 403);
+        }
+
+        $esFoto = $request->hasFile('foto');
+        if ($esFoto) {
+            $request->validate([
+                'foto' => 'required|image|mimes:jpeg,png,jpg,gif|max:5120',
+            ]);
+        } else {
+            $request->validate([
+                'contenido' => 'required|string|max:1000',
+            ]);
+        }
+
+        $fotoPath = null;
+        $contenido = $esFoto ? '' : (string) $request->input('contenido');
+        $tipo = $esFoto ? 'foto' : 'texto';
+
+        if ($esFoto) {
+            $archivo = $request->file('foto');
+            $nombreArchivo = 'chat_' . $id . '_' . $usuarioId . '_' . time() . '.' . $archivo->getClientOriginalExtension();
+            $fotoPath = $archivo->storeAs('chat_fotos', $nombreArchivo); // disk local (privado)
+        }
+
         // Crear mensaje
         $mensaje = Mensaje::create([
             'conversacion_id' => $id,
             'emisor_id' => $usuarioId,
             'receptor_id' => $receptorId,
-            'contenido' => $request->contenido,
+            'tipo' => $tipo,
+            'foto_path' => $fotoPath,
+            'contenido' => $contenido,
             'leido' => false,
         ]);
 
@@ -197,9 +255,9 @@ class ConversacionController extends Controller
         $receptor = Usuario::find($receptorId);
         
         if ($emisor && $receptor) {
-            $preview = strlen($request->contenido) > 50 
-                ? substr($request->contenido, 0, 50) . '...' 
-                : $request->contenido;
+            $preview = $esFoto
+                ? '📷 Foto'
+                : (strlen($contenido) > 50 ? substr($contenido, 0, 50) . '...' : $contenido);
             
             $this->notificacionService->notificarMensaje($emisor, $receptor, $id, $preview);
         }
@@ -208,7 +266,11 @@ class ConversacionController extends Controller
             'success' => true,
             'data' => [
                 'id' => $mensaje->id,
+                'tipo' => $mensaje->tipo ?? 'texto',
                 'contenido' => $mensaje->contenido,
+                'foto_url' => ($mensaje->tipo ?? 'texto') === 'foto'
+                    ? (request()->getSchemeAndHttpHost() . '/api/mensajes/' . $mensaje->id . '/foto?usuario_id=' . $usuarioId)
+                    : null,
                 'es_mio' => true,
                 'leido' => false,
                 'created_at' => $mensaje->created_at->toISOString(),

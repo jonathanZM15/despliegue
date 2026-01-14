@@ -49,6 +49,7 @@ class NotificacionController extends Controller
                         'id' => $notif->usuarioOrigen->id,
                         'nombre' => $notif->usuarioOrigen->nombre,
                         'foto' => $notif->usuarioOrigen->foto,
+                        'foto_url' => $this->storageUrl($notif->usuarioOrigen->foto),
                     ] : null,
                     'created_at' => $notif->created_at->toISOString(),
                     'tiempo_relativo' => $notif->created_at->diffForHumans(),
