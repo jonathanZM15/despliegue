@@ -274,7 +274,9 @@ class NotificacionService
                 'priority' => 'high',
             ];
 
-            $response = Http::withHeaders([
+            $response = Http::timeout(5)
+                ->connectTimeout(3)
+                ->withHeaders([
                 'Content-Type' => 'application/json',
                 'Accept' => 'application/json',
             ])->post('https://exp.host/--/api/v2/push/send', $payload);
@@ -328,7 +330,9 @@ class NotificacionService
                 return false;
             }
 
-            $response = Http::withHeaders([
+            $response = Http::timeout(5)
+                ->connectTimeout(3)
+                ->withHeaders([
                 'Authorization' => 'key=' . $fcmServerKey,
                 'Content-Type' => 'application/json',
             ])->post('https://fcm.googleapis.com/fcm/send', [

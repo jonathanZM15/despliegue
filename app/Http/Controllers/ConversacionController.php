@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\EnviarNotificacionMensaje;
 use App\Models\Conversacion;
 use App\Models\Mensaje;
 use App\Models\Usuario;
@@ -9,6 +10,7 @@ use App\Models\Interaccion;
 use App\Services\NotificacionService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 class ConversacionController extends Controller
@@ -78,17 +80,28 @@ class ConversacionController extends Controller
 
     private function tieneMatchActivo(int $usuarioA, int $usuarioB): bool
     {
-        return Interaccion::where('usuario_origen_id', $usuarioA)
-                ->where('usuario_destino_id', $usuarioB)
-                ->where('tipo', 'like')
+        $ids = [$usuarioA, $usuarioB];
+        sort($ids);
+
+        $cacheKey = "match_activo:{$ids[0]}:{$ids[1]}";
+
+        return Cache::remember($cacheKey, 60, function () use ($usuarioA, $usuarioB) {
+            $count = Interaccion::where('tipo', 'like')
                 ->where('es_match', true)
-                ->exists()
-            && Interaccion::where('usuario_origen_id', $usuarioB)
-                ->where('usuario_destino_id', $usuarioA)
-                ->where('tipo', 'like')
-                ->where('es_match', true)
-                ->exists();
+                ->where(function ($q) use ($usuarioA, $usuarioB) {
+                    $q->where('usuario_origen_id', $usuarioA)
+                        ->where('usuario_destino_id', $usuarioB)
+                        ->orWhere(function ($q) use ($usuarioA, $usuarioB) {
+                            $q->where('usuario_origen_id', $usuarioB)
+                                ->where('usuario_destino_id', $usuarioA);
+                        });
+                })
+                ->count();
+
+            return $count >= 2;
+        });
     }
+
 
     /**
      * Obtener mensajes de una conversación
@@ -128,20 +141,50 @@ class ConversacionController extends Controller
         }
 
         // Obtener mensajes
-        $pagina = $request->input('pagina', 1);
-        $porPagina = $request->input('por_pagina', 50);
+        $pagina = (int) $request->input('pagina', 1);
+        $porPagina = (int) $request->input('por_pagina', 50);
+        $afterId = $request->input('after_id', null);
 
-        $mensajes = Mensaje::where('conversacion_id', $id)
-            ->orderBy('created_at', 'desc')
-            ->skip(($pagina - 1) * $porPagina)
-            ->take($porPagina)
-            ->get();
+        if ($afterId !== null) {
+            $afterId = (int) $afterId;
+            if ($afterId < 0) {
+                $afterId = 0;
+            }
 
-        // Marcar como leídos los mensajes recibidos
-        Mensaje::where('conversacion_id', $id)
-            ->where('receptor_id', $usuarioId)
-            ->where('leido', false)
-            ->update(['leido' => true]);
+            // Modo incremental: solo mensajes nuevos
+            $mensajes = Mensaje::where('conversacion_id', $id)
+                ->where('id', '>', $afterId)
+                ->orderBy('created_at', 'asc')
+                ->take($porPagina)
+                ->get();
+
+            // Marcar como leídos solo los mensajes nuevos recibidos
+            $ids = $mensajes
+                ->where('receptor_id', (int) $usuarioId)
+                ->where('leido', false)
+                ->pluck('id')
+                ->all();
+
+            if (!empty($ids)) {
+                Mensaje::where('conversacion_id', $id)
+                    ->where('receptor_id', $usuarioId)
+                    ->whereIn('id', $ids)
+                    ->update(['leido' => true]);
+            }
+        } else {
+            // Modo paginado tradicional
+            $mensajes = Mensaje::where('conversacion_id', $id)
+                ->orderBy('created_at', 'desc')
+                ->skip(($pagina - 1) * $porPagina)
+                ->take($porPagina)
+                ->get();
+
+            // Marcar como leídos los mensajes recibidos
+            Mensaje::where('conversacion_id', $id)
+                ->where('receptor_id', $usuarioId)
+                ->where('leido', false)
+                ->update(['leido' => true]);
+        }
 
         $otroUsuario = $conversacion->getOtroUsuario($usuarioId);
 
@@ -170,7 +213,13 @@ class ConversacionController extends Controller
                         'leido' => $msg->leido,
                         'created_at' => $msg->created_at->toISOString(),
                     ];
-                })->reverse()->values(), // Invertir para mostrar más antiguos primero
+                })->when($afterId === null, function ($c) {
+                    // En modo paginado tradicional, vienen DESC; invertimos a ASC para UI
+                    return $c->reverse()->values();
+                }, function ($c) {
+                    // En modo incremental ya vienen ASC
+                    return $c->values();
+                }),
                 'pagina' => $pagina,
                 'tiene_mas' => $mensajes->count() == $porPagina,
             ],
@@ -250,15 +299,10 @@ class ConversacionController extends Controller
         // Actualizar conversación
         $conversacion->touch(); // Actualiza updated_at
 
-        // Notificar al receptor
-        $emisor = Usuario::find($usuarioId);
-        $receptor = Usuario::find($receptorId);
-        
-        if ($emisor && $receptor) {
-            $preview = $esFoto ? '📷 Envió una foto' : $contenido;
-            
-            $this->notificacionService->notificarMensaje($emisor, $receptor, $id, $preview);
-        }
+        // Notificar al receptor en segundo plano (no bloquea la respuesta)
+        $preview = $esFoto ? '📷 Envió una foto' : $contenido;
+        EnviarNotificacionMensaje::dispatch((int) $usuarioId, (int) $receptorId, (int) $id, $preview)
+            ->afterResponse();
 
         return response()->json([
             'success' => true,

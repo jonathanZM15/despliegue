@@ -7,22 +7,33 @@ use App\Models\Interaccion;
 use App\Models\Mensaje;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 class MensajeController extends Controller
 {
     private function tieneMatchActivo(int $usuarioA, int $usuarioB): bool
     {
-        return Interaccion::where('usuario_origen_id', $usuarioA)
-                ->where('usuario_destino_id', $usuarioB)
-                ->where('tipo', 'like')
+        $ids = [$usuarioA, $usuarioB];
+        sort($ids);
+
+        $cacheKey = "match_activo:{$ids[0]}:{$ids[1]}";
+
+        return Cache::remember($cacheKey, 60, function () use ($usuarioA, $usuarioB) {
+            $count = Interaccion::where('tipo', 'like')
                 ->where('es_match', true)
-                ->exists()
-            && Interaccion::where('usuario_origen_id', $usuarioB)
-                ->where('usuario_destino_id', $usuarioA)
-                ->where('tipo', 'like')
-                ->where('es_match', true)
-                ->exists();
+                ->where(function ($q) use ($usuarioA, $usuarioB) {
+                    $q->where('usuario_origen_id', $usuarioA)
+                        ->where('usuario_destino_id', $usuarioB)
+                        ->orWhere(function ($q) use ($usuarioA, $usuarioB) {
+                            $q->where('usuario_origen_id', $usuarioB)
+                                ->where('usuario_destino_id', $usuarioA);
+                        });
+                })
+                ->count();
+
+            return $count >= 2;
+        });
     }
 
     /**
