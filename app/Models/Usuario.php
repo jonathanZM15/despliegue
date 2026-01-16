@@ -22,10 +22,42 @@ class Usuario extends Model
         'fcm_token',
         'esta_activo',
         'en_linea',
+        'telefono',
+        'codigo_pais_iso',
+        'cuenta_verificada',
+        'codigo_verificacion',
+        'codigo_verificacion_expira',
+        // Campos de seguridad
+        'two_factor_enabled',
+        'two_factor_code',
+        'two_factor_expires_at',
+        'biometric_enabled',
+        'login_alerts_enabled',
+        'ultimo_cambio_password',
+        'intentos_cambio_password',
+        'bloqueado_cambio_hasta',
+        // Campos de preferencias
+        'mostrar_ubicacion',
+        'notificaciones_activas',
+        'mostrar_en_linea',
+        'permiso_ubicacion_concedido',
+        'permiso_notificaciones_concedido',
+        'permiso_camara_concedido',
+        'permiso_galeria_concedido',
+        'permisos_solicitados_at',
+        // Campos de configuración de soporte
+        'soporte_estado',
+        'soporte_sonido_reportes',
+        'soporte_auto_asignacion',
+        'soporte_ultimo_estado_at',
     ];
 
     protected $hidden = [
         'contrasena',
+        'codigo_verificacion',
+        'codigo_verificacion_expira',
+        'two_factor_code',
+        'two_factor_expires_at',
     ];
 
     protected $casts = [
@@ -34,6 +66,25 @@ class Usuario extends Model
         'longitud' => 'float',
         'esta_activo' => 'boolean',
         'en_linea' => 'boolean',
+        'cuenta_verificada' => 'boolean',
+        'codigo_verificacion_expira' => 'datetime',
+        'two_factor_enabled' => 'boolean',
+        'two_factor_expires_at' => 'datetime',
+        'biometric_enabled' => 'boolean',
+        'login_alerts_enabled' => 'boolean',
+        'ultimo_cambio_password' => 'datetime',
+        'bloqueado_cambio_hasta' => 'datetime',
+        'mostrar_ubicacion' => 'boolean',
+        'notificaciones_activas' => 'boolean',
+        'mostrar_en_linea' => 'boolean',
+        'permiso_ubicacion_concedido' => 'boolean',
+        'permiso_notificaciones_concedido' => 'boolean',
+        'permiso_camara_concedido' => 'boolean',
+        'permiso_galeria_concedido' => 'boolean',
+        'permisos_solicitados_at' => 'datetime',
+        'soporte_sonido_reportes' => 'boolean',
+        'soporte_auto_asignacion' => 'boolean',
+        'soporte_ultimo_estado_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -57,6 +108,16 @@ class Usuario extends Model
     public function intereses()
     {
         return $this->hasMany(UsuarioInteres::class, 'usuario_id');
+    }
+
+    public function historialContrasenas()
+    {
+        return $this->hasMany(HistorialContrasena::class, 'usuario_id');
+    }
+
+    public function sesionesDispositivos()
+    {
+        return $this->hasMany(SesionDispositivo::class, 'usuario_id');
     }
 
     public function interacciones_origen()

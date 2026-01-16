@@ -11,6 +11,11 @@ use App\Http\Controllers\MensajeController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ComentarioController;
 use App\Http\Controllers\FavoritoController;
+use App\Http\Controllers\VerificacionController;
+use App\Http\Controllers\SecurityController;
+use App\Http\Controllers\PreferenciasController;
+use App\Http\Controllers\SoporteController;
+use App\Http\Controllers\SupportController;
 
 // ============================================================
 // RUTAS PÚBLICAS (sin autenticación)
@@ -94,6 +99,46 @@ Route::middleware('user.session')->group(function () {
     
     // -------- SEGURIDAD (cambio de contraseña autenticado) --------
     Route::post('/password/change', [PasswordResetController::class, 'changePassword']);
+    
+    // -------- VERIFICACIÓN DE CUENTA --------
+    Route::get('/verificacion/estado/{usuarioId}', [VerificacionController::class, 'estadoVerificacion']);
+    Route::post('/verificacion/enviar-codigo', [VerificacionController::class, 'enviarCodigo']);
+    Route::post('/verificacion/verificar-codigo', [VerificacionController::class, 'verificarCodigo']);
+    Route::post('/verificacion/reenviar-codigo', [VerificacionController::class, 'reenviarCodigo']);
+    
+    // -------- SEGURIDAD AVANZADA --------
+    Route::get('/seguridad/estado', [SecurityController::class, 'getSecurityStatus']);
+    Route::get('/seguridad/historial-contrasenas', [SecurityController::class, 'getPasswordHistory']);
+    Route::post('/seguridad/toggle-2fa', [SecurityController::class, 'toggleTwoFactor']);
+    Route::post('/seguridad/verificar-2fa-activacion', [SecurityController::class, 'verifyTwoFactorActivation']);
+    Route::post('/seguridad/enviar-codigo-2fa', [SecurityController::class, 'sendTwoFactorCode']);
+    Route::post('/seguridad/verificar-2fa-login', [SecurityController::class, 'verifyTwoFactorLogin']);
+    Route::post('/seguridad/toggle-biometrico', [SecurityController::class, 'toggleBiometric']);
+    Route::post('/seguridad/toggle-alertas', [SecurityController::class, 'toggleLoginAlerts']);
+    Route::get('/seguridad/dispositivos', [SecurityController::class, 'getConnectedDevices']);
+    Route::post('/seguridad/revocar-dispositivo', [SecurityController::class, 'revokeDevice']);
+    Route::post('/seguridad/revocar-todos-dispositivos', [SecurityController::class, 'revokeAllDevices']);
+    Route::post('/seguridad/registrar-cambio-password', [SecurityController::class, 'registerPasswordChange']);
+    Route::post('/seguridad/registrar-dispositivo', [SecurityController::class, 'registerDevice']);
+    
+    // -------- PREFERENCIAS DE USUARIO --------
+    Route::get('/preferencias', [PreferenciasController::class, 'index']);
+    Route::post('/preferencias/actualizar', [PreferenciasController::class, 'update']);
+    Route::post('/preferencias/permisos', [PreferenciasController::class, 'updatePermisos']);
+    Route::get('/preferencias/permisos-solicitados', [PreferenciasController::class, 'checkPermisosSolicitados']);
+    
+    // -------- SOPORTE (Staff) --------
+    Route::get('/soporte/config', [SoporteController::class, 'getConfig']);
+    Route::post('/soporte/estado', [SoporteController::class, 'updateEstado']);
+    Route::post('/soporte/config', [SoporteController::class, 'updateConfig']);
+    Route::get('/soporte/estadisticas', [SoporteController::class, 'getEstadisticas']);
+    Route::get('/soporte/agentes', [SoporteController::class, 'getAgentesActivos']);
+    
+    // -------- SOPORTE (Usuarios - Consultas y Reportes) --------
+    Route::post('/support/consulta', [SupportController::class, 'enviarConsulta']);
+    Route::post('/support/problema', [SupportController::class, 'reportarProblema']);
+    Route::get('/support/mis-tickets', [SupportController::class, 'getMisTickets']);
+    Route::get('/support/ticket/{ticketId}', [SupportController::class, 'getTicket']);
     
     // -------- ADMIN (solo administradores) --------
     Route::prefix('admin')->group(function () {

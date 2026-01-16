@@ -224,6 +224,8 @@ class AuthController extends Controller
                     'ciudad' => $usuario->ciudad ?? 'No especificada',
                     'foto' => $this->getFotoUrl($usuario->foto),
                     'fotos_count' => $usuario->fotos()->count(),
+                    'telefono' => $usuario->telefono,
+                    'cuenta_verificada' => (bool) $usuario->cuenta_verificada,
                 ]
             ], 200);
 
@@ -412,6 +414,7 @@ class AuthController extends Controller
                     'ciudad' => $usuario->ciudad ?? 'No especificada',
                     'foto_url' => $this->getFotoUrl($usuario->foto),
                     'en_linea' => (bool) ($usuario->en_linea ?? false),
+                    'cuenta_verificada' => (bool) $usuario->cuenta_verificada,
                 ]
             ], 200);
         } catch (\Exception $e) {
