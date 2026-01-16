@@ -255,9 +255,7 @@ class ConversacionController extends Controller
         $receptor = Usuario::find($receptorId);
         
         if ($emisor && $receptor) {
-            $preview = $esFoto
-                ? '📷 Foto'
-                : (strlen($contenido) > 50 ? substr($contenido, 0, 50) . '...' : $contenido);
+            $preview = $esFoto ? '📷 Envió una foto' : $contenido;
             
             $this->notificacionService->notificarMensaje($emisor, $receptor, $id, $preview);
         }

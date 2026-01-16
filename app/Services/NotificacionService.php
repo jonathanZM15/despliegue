@@ -9,6 +9,23 @@ use Illuminate\Support\Facades\Log;
 
 class NotificacionService
 {
+    protected function normalizarPreview(?string $texto, int $maxChars = 40): string
+    {
+        $t = (string) ($texto ?? '');
+        $t = trim(preg_replace('/\s+/u', ' ', $t) ?? $t);
+
+        if ($t === '') {
+            return '';
+        }
+
+        $len = function_exists('mb_strlen') ? mb_strlen($t, 'UTF-8') : strlen($t);
+        if ($len <= $maxChars) {
+            return $t;
+        }
+
+        $slice = function_exists('mb_substr') ? mb_substr($t, 0, $maxChars, 'UTF-8') : substr($t, 0, $maxChars);
+        return rtrim($slice) . '...';
+    }
     /**
      * Crear y enviar notificación de LIKE
      */
@@ -21,6 +38,30 @@ class NotificacionService
             titulo: '❤️ ¡Nuevo like!',
             mensaje: "{$usuarioOrigen->nombre} le gustó tu perfil",
             data: [
+                'usuario_origen_id' => $usuarioOrigen->id,
+                'usuario_origen_nombre' => $usuarioOrigen->nombre,
+                'usuario_origen_foto' => $usuarioOrigen->foto,
+            ]
+        );
+
+        $this->enviarPush($usuarioDestino, $notificacion);
+
+        return $notificacion;
+    }
+
+    /**
+     * Crear y enviar notificación de LIKE a una publicación
+     */
+    public function notificarLikePublicacion(Usuario $usuarioOrigen, Usuario $usuarioDestino, int $publicacionId): Notificacion
+    {
+        $notificacion = $this->crearNotificacion(
+            usuarioId: $usuarioDestino->id,
+            usuarioOrigenId: $usuarioOrigen->id,
+            tipo: 'like_publicacion',
+            titulo: '❤️ ¡Nuevo like!',
+            mensaje: "{$usuarioOrigen->nombre} le gustó tu publicación",
+            data: [
+                'publicacion_id' => $publicacionId,
                 'usuario_origen_id' => $usuarioOrigen->id,
                 'usuario_origen_nombre' => $usuarioOrigen->nombre,
                 'usuario_origen_foto' => $usuarioOrigen->foto,
@@ -58,7 +99,7 @@ class NotificacionService
     /**
      * Crear y enviar notificación de MATCH (a ambos usuarios)
      */
-    public function notificarMatch(Usuario $usuario1, Usuario $usuario2, $matchId = null)
+    public function notificarMatch(Usuario $usuario1, Usuario $usuario2, $matchId = null, $conversacionId = null)
     {
         // Notificación para usuario 1
         $notif1 = $this->crearNotificacion(
@@ -69,6 +110,7 @@ class NotificacionService
             mensaje: "¡{$usuario2->nombre} y tú se gustan! Ya pueden chatear",
             data: [
                 'match_id' => $matchId,
+                'conversacion_id' => $conversacionId,
                 'usuario_id' => $usuario2->id,
                 'usuario_nombre' => $usuario2->nombre,
                 'usuario_foto' => $usuario2->foto,
@@ -84,6 +126,7 @@ class NotificacionService
             mensaje: "¡{$usuario1->nombre} y tú se gustan! Ya pueden chatear",
             data: [
                 'match_id' => $matchId,
+                'conversacion_id' => $conversacionId,
                 'usuario_id' => $usuario1->id,
                 'usuario_nombre' => $usuario1->nombre,
                 'usuario_foto' => $usuario1->foto,
@@ -102,12 +145,20 @@ class NotificacionService
      */
     public function notificarMensaje(Usuario $emisor, Usuario $receptor, $conversacionId, $mensajePreview)
     {
+        // Reglas UX:
+        // - Título: solo nombre del emisor
+        // - Cuerpo: mensaje recortado con "..." si es largo
+        // - Si es foto: indicar que envió una foto
+        $previewRaw = (string) ($mensajePreview ?? '');
+        $isFoto = str_starts_with($previewRaw, '📷') || $previewRaw === 'FOTO' || $previewRaw === 'FOTO_ENVIO';
+        $body = $isFoto ? '📷 Envió una foto' : $this->normalizarPreview($previewRaw, 40);
+
         $notificacion = $this->crearNotificacion(
             usuarioId: $receptor->id,
             usuarioOrigenId: $emisor->id,
             tipo: 'mensaje',
-            titulo: "💬 {$emisor->nombre}",
-            mensaje: $mensajePreview,
+            titulo: (string) $emisor->nombre,
+            mensaje: $body,
             data: [
                 'conversacion_id' => $conversacionId,
                 'emisor_id' => $emisor->id,
@@ -200,15 +251,72 @@ class NotificacionService
         ]);
     }
 
+    protected function esExpoToken(string $token): bool
+    {
+        return str_starts_with($token, 'ExponentPushToken[') || str_starts_with($token, 'ExpoPushToken[');
+    }
+
+    protected function enviarExpoPush(string $expoToken, Usuario $usuario, Notificacion $notificacion): bool
+    {
+        try {
+            $badge = $usuario->notificacionesNoLeidas()->count();
+
+            $payload = [
+                'to' => $expoToken,
+                'title' => $notificacion->titulo,
+                'body' => $notificacion->mensaje,
+                'sound' => 'default',
+                'badge' => $badge,
+                'data' => array_merge($notificacion->data ?? [], [
+                    'notificacion_id' => $notificacion->id,
+                    'tipo' => $notificacion->tipo,
+                ]),
+                'priority' => 'high',
+            ];
+
+            $response = Http::withHeaders([
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ])->post('https://exp.host/--/api/v2/push/send', $payload);
+
+            if (!$response->successful()) {
+                Log::error('Error HTTP al enviar Expo push: ' . $response->body());
+                return false;
+            }
+
+            $json = $response->json();
+            $status = data_get($json, 'data.status');
+
+            if ($status === 'ok') {
+                $notificacion->update(['enviada_push' => true]);
+                Log::info("Expo push enviada a usuario {$usuario->id}: {$notificacion->titulo}");
+                return true;
+            }
+
+            Log::error('Expo push retornó error: ' . json_encode($json));
+            return false;
+        } catch (\Exception $e) {
+            Log::error('Excepción al enviar Expo push: ' . $e->getMessage());
+            return false;
+        }
+    }
+
     /**
-     * Enviar notificación push vía FCM
+     * Enviar notificación push (Expo Push Token o FCM)
      */
     public function enviarPush(Usuario $usuario, Notificacion $notificacion): bool
     {
-        // Si no tiene token FCM, no enviar
-        if (empty($usuario->fcm_token)) {
-            Log::info("Usuario {$usuario->id} no tiene FCM token, no se envía push");
+        $token = (string) ($usuario->fcm_token ?? '');
+
+        // Si no tiene token, no enviar
+        if ($token === '') {
+            Log::info("Usuario {$usuario->id} no tiene token push, no se envía push");
             return false;
+        }
+
+        // Expo Push Token (recomendado para Expo Go / builds Expo)
+        if ($this->esExpoToken($token)) {
+            return $this->enviarExpoPush($token, $usuario, $notificacion);
         }
 
         try {
@@ -224,7 +332,7 @@ class NotificacionService
                 'Authorization' => 'key=' . $fcmServerKey,
                 'Content-Type' => 'application/json',
             ])->post('https://fcm.googleapis.com/fcm/send', [
-                'to' => $usuario->fcm_token,
+                'to' => $token,
                 'notification' => [
                     'title' => $notificacion->titulo,
                     'body' => $notificacion->mensaje,

@@ -93,7 +93,8 @@ class InteraccionController extends Controller
                 $this->notificacionService->notificarMatch(
                     $usuarioOrigen,
                     $usuarioDestino,
-                    $interaccion->id
+                    $interaccion->id,
+                    $conversacion->id
                 );
 
                 DB::commit();

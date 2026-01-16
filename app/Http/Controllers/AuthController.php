@@ -6,6 +6,7 @@ use App\Models\Usuario;
 use App\Models\UsuarioInteres;
 use App\Models\FotoUsuario;
 use App\Models\PublicacionLike;
+use App\Services\NotificacionService;
 use App\Services\PermisoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -820,6 +821,19 @@ class AuthController extends Controller
                     'usuario_id' => $usuarioId,
                 ]);
                 $liked = true;
+
+                // Notificar al dueño de la publicación (si no es auto-like)
+                try {
+                    if ((int) $publicacion->usuario_id !== (int) $usuarioId) {
+                        $origen = Usuario::find($usuarioId);
+                        $destino = Usuario::find($publicacion->usuario_id);
+                        if ($origen && $destino) {
+                            app(NotificacionService::class)->notificarLikePublicacion($origen, $destino, (int) $publicacionId);
+                        }
+                    }
+                } catch (\Exception $e) {
+                    // No bloquear el flujo por fallos de notificación
+                }
             }
 
             $likesCount = PublicacionLike::where('foto_usuario_id', $publicacionId)->count();
