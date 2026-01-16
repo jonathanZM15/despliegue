@@ -32,4 +32,14 @@ class FotoUsuario extends Model
     {
         return $this->hasMany(PublicacionLike::class, 'foto_usuario_id');
     }
+
+    public function comentarios()
+    {
+        return $this->hasMany(Comentario::class, 'foto_usuario_id');
+    }
+
+    public function favoritos()
+    {
+        return $this->hasMany(Favorito::class, 'foto_usuario_id');
+    }
 }

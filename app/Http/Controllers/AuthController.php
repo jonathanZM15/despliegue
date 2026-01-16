@@ -8,14 +8,17 @@ use App\Models\FotoUsuario;
 use App\Models\PublicacionLike;
 use App\Services\NotificacionService;
 use App\Services\PermisoService;
+use App\Traits\RetryDatabaseConnection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    use RetryDatabaseConnection;
     /**
      * Helper para generar URL completa de la foto
      * Usa la IP del request para que funcione desde dispositivos móviles
@@ -72,6 +75,20 @@ class AuthController extends Controller
             // Asignar rol 'usuario' por defecto y sus permisos
             $permisoService = app(PermisoService::class);
             $permisoService->asignarRolConPermisos($usuario, 'usuario');
+
+            // Enviar correo de bienvenida
+            try {
+                Mail::send('emails.welcome', [
+                    'nombre' => $usuario->nombre,
+                    'correo' => $usuario->correo,
+                ], function ($message) use ($usuario) {
+                    $message->to($usuario->correo)
+                        ->subject('🎉 ¡Bienvenido/a a TAMATS! Tu aventura comienza ahora 💕');
+                });
+            } catch (\Exception $e) {
+                // No bloquear el registro si falla el envío del correo
+                \Log::error('Error enviando correo de bienvenida: ' . $e->getMessage());
+            }
 
             return response()->json([
                 'success' => true,
@@ -685,6 +702,83 @@ class AuthController extends Controller
     }
 
     /**
+     * Obtener feed de publicaciones de todos los usuarios (excepto el actual)
+     * Ordenado por fecha de creación (más recientes primero)
+     */
+    public function getPublicationsFeed(Request $request)
+    {
+        try {
+            $viewerId = $request->query('viewer_id');
+            $page = $request->query('page', 1);
+            $perPage = $request->query('per_page', 20);
+
+            // Obtener publicaciones de todos los usuarios excepto el actual
+            $query = FotoUsuario::with('usuario')
+                ->withCount(['likes', 'comentarios'])
+                ->orderBy('created_at', 'desc');
+
+            if ($viewerId) {
+                $query->where('usuario_id', '!=', $viewerId);
+            }
+
+            $publicaciones = $query->paginate($perPage, ['*'], 'page', $page);
+
+            $data = $publicaciones->map(function ($foto) use ($viewerId) {
+                $likedByMe = false;
+                $esFavorito = false;
+                if ($viewerId) {
+                    $likedByMe = $foto->likes()->where('usuario_id', $viewerId)->exists();
+                    $esFavorito = $foto->favoritos()->where('usuario_id', $viewerId)->exists();
+                }
+
+                $usuario = $foto->usuario;
+                $fotoPrincipal = FotoUsuario::where('usuario_id', $foto->usuario_id)
+                    ->where('es_principal', true)
+                    ->first();
+
+                return [
+                    'id' => $foto->id,
+                    'foto_url' => $this->getFotoUrl($foto->ruta_foto),
+                    'descripcion' => $foto->descripcion,
+                    'es_principal' => $foto->es_principal,
+                    'likes_count' => (int) ($foto->likes_count ?? 0),
+                    'liked_by_me' => (bool) $likedByMe,
+                    'comentarios_count' => (int) ($foto->comentarios_count ?? 0),
+                    'es_favorito' => (bool) $esFavorito,
+                    'created_at' => $foto->created_at,
+                    'usuario' => [
+                        'id' => $usuario->id,
+                        'nombre' => $usuario->nombre,
+                        'foto_principal' => $fotoPrincipal ? $this->getFotoUrl($fotoPrincipal->ruta_foto) : null,
+                        'edad' => $usuario->fecha_nacimiento 
+                            ? \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age 
+                            : null,
+                        'ciudad' => $usuario->ciudad,
+                    ]
+                ];
+            });
+
+            return response()->json([
+                'success' => true,
+                'data' => $data,
+                'pagination' => [
+                    'current_page' => $publicaciones->currentPage(),
+                    'last_page' => $publicaciones->lastPage(),
+                    'per_page' => $publicaciones->perPage(),
+                    'total' => $publicaciones->total(),
+                ]
+            ], 200);
+
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener feed de publicaciones',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
      * Obtener publicaciones de un usuario
      */
     public function getPublications(Request $request, $usuarioId)
@@ -702,13 +796,17 @@ class AuthController extends Controller
             $viewerId = $request->query('viewer_id');
 
             $publicaciones = FotoUsuario::where('usuario_id', $usuarioId)
-                ->withCount('likes')
+                ->withCount(['likes', 'comentarios'])
                 ->orderBy('created_at', 'desc')
                 ->get()
                 ->map(function ($foto) use ($viewerId) {
                     $likedByMe = false;
+                    $savedByMe = false;
                     if ($viewerId) {
                         $likedByMe = $foto->likes()->where('usuario_id', $viewerId)->exists();
+                        $savedByMe = \App\Models\Favorito::where('foto_usuario_id', $foto->id)
+                            ->where('usuario_id', $viewerId)
+                            ->exists();
                     }
 
                     return [
@@ -717,7 +815,9 @@ class AuthController extends Controller
                         'descripcion' => $foto->descripcion,
                         'es_principal' => $foto->es_principal,
                         'likes_count' => (int) ($foto->likes_count ?? 0),
+                        'comentarios_count' => (int) ($foto->comentarios_count ?? 0),
                         'liked_by_me' => (bool) $likedByMe,
+                        'saved_by_me' => (bool) $savedByMe,
                         'created_at' => $foto->created_at
                     ];
                 });

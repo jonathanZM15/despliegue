@@ -8,6 +8,9 @@ use App\Http\Controllers\NotificacionController;
 use App\Http\Controllers\InteraccionController;
 use App\Http\Controllers\ConversacionController;
 use App\Http\Controllers\MensajeController;
+use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\ComentarioController;
+use App\Http\Controllers\FavoritoController;
 
 // ============================================================
 // RUTAS PÚBLICAS (sin autenticación)
@@ -15,6 +18,11 @@ use App\Http\Controllers\MensajeController;
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/logout', [AuthController::class, 'logout']);
+
+// -------- RECUPERACIÓN DE CONTRASEÑA --------
+Route::post('/password/send-code', [PasswordResetController::class, 'sendCode']);
+Route::post('/password/verify-code', [PasswordResetController::class, 'verifyCode']);
+Route::post('/password/reset', [PasswordResetController::class, 'resetPassword']);
 
 // ============================================================
 // RUTAS PROTEGIDAS (requieren usuario_id)
@@ -29,9 +37,19 @@ Route::middleware('user.session')->group(function () {
     
     // -------- PUBLICACIONES --------
     Route::post('/publicaciones', [AuthController::class, 'uploadPublication']);
+    Route::get('/publicaciones/feed', [AuthController::class, 'getPublicationsFeed']); // Feed de publicaciones
     Route::get('/publicaciones/{usuarioId}', [AuthController::class, 'getPublications']);
     Route::get('/publicaciones/{usuarioId}/stats', [AuthController::class, 'getPublicationStats']);
     Route::post('/publicaciones/{publicacionId}/like', [AuthController::class, 'togglePublicationLike']);
+
+    // -------- COMENTARIOS --------
+    Route::get('/publicaciones/{publicacionId}/comentarios', [ComentarioController::class, 'index']);
+    Route::post('/publicaciones/{publicacionId}/comentarios', [ComentarioController::class, 'store']);
+    Route::delete('/comentarios/{comentarioId}', [ComentarioController::class, 'destroy']);
+
+    // -------- FAVORITOS --------
+    Route::get('/favoritos', [FavoritoController::class, 'index']);
+    Route::post('/publicaciones/{publicacionId}/favorito', [FavoritoController::class, 'toggle']);
 
     // -------- EXPLORAR --------
     Route::get('/explorar', [AuthController::class, 'getExploreProfiles']);
@@ -71,6 +89,9 @@ Route::middleware('user.session')->group(function () {
 
     // -------- MENSAJES (MEDIA) --------
     Route::get('/mensajes/{id}/foto', [MensajeController::class, 'foto']);
+    
+    // -------- SEGURIDAD (cambio de contraseña autenticado) --------
+    Route::post('/password/change', [PasswordResetController::class, 'changePassword']);
     
     // -------- ADMIN (solo administradores) --------
     Route::prefix('admin')->group(function () {

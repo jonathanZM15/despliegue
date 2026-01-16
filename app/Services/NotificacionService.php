@@ -74,6 +74,56 @@ class NotificacionService
     }
 
     /**
+     * Crear y enviar notificación de COMENTARIO en publicación
+     */
+    public function notificarComentarioPublicacion(Usuario $usuarioOrigen, Usuario $usuarioDestino, int $publicacionId, string $comentarioPreview): Notificacion
+    {
+        $preview = $this->normalizarPreview($comentarioPreview, 50);
+
+        $notificacion = $this->crearNotificacion(
+            usuarioId: $usuarioDestino->id,
+            usuarioOrigenId: $usuarioOrigen->id,
+            tipo: 'comentario_publicacion',
+            titulo: '💬 Nuevo comentario',
+            mensaje: "{$usuarioOrigen->nombre}: {$preview}",
+            data: [
+                'publicacion_id' => $publicacionId,
+                'usuario_origen_id' => $usuarioOrigen->id,
+                'usuario_origen_nombre' => $usuarioOrigen->nombre,
+                'usuario_origen_foto' => $usuarioOrigen->foto,
+            ]
+        );
+
+        $this->enviarPush($usuarioDestino, $notificacion);
+
+        return $notificacion;
+    }
+
+    /**
+     * Crear y enviar notificación de GUARDADO en publicación (favorito)
+     */
+    public function notificarFavoritoPublicacion(Usuario $usuarioOrigen, Usuario $usuarioDestino, int $publicacionId): Notificacion
+    {
+        $notificacion = $this->crearNotificacion(
+            usuarioId: $usuarioDestino->id,
+            usuarioOrigenId: $usuarioOrigen->id,
+            tipo: 'favorito_publicacion',
+            titulo: '⭐ ¡Guardaron tu publicación!',
+            mensaje: "{$usuarioOrigen->nombre} guardó tu publicación",
+            data: [
+                'publicacion_id' => $publicacionId,
+                'usuario_origen_id' => $usuarioOrigen->id,
+                'usuario_origen_nombre' => $usuarioOrigen->nombre,
+                'usuario_origen_foto' => $usuarioOrigen->foto,
+            ]
+        );
+
+        $this->enviarPush($usuarioDestino, $notificacion);
+
+        return $notificacion;
+    }
+
+    /**
      * Notificar al emisor que su like fue rechazado (respuesta negativa).
      */
     public function notificarRechazoLike(Usuario $usuarioQueRechaza, Usuario $usuarioEmisor)
