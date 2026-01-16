@@ -5,10 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\Usuario;
 use App\Models\Interaccion;
 use App\Models\Conversacion;
+use App\Models\Mensaje;
 use App\Services\NotificacionService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 
 class InteraccionController extends Controller
 {
@@ -315,18 +318,73 @@ class InteraccionController extends Controller
                     ->where('usuario_destino_id', $usuarioId);
             })->delete();
 
-            // Desactivar conversación
-            Conversacion::where(function ($q) use ($usuarioId, $otroUsuarioId) {
-                $q->where('usuario1_id', $usuarioId)->where('usuario2_id', $otroUsuarioId);
-            })->orWhere(function ($q) use ($usuarioId, $otroUsuarioId) {
-                $q->where('usuario1_id', $otroUsuarioId)->where('usuario2_id', $usuarioId);
-            })->update(['activa' => false]);
+            // Eliminar conversación y sus mensajes (limpieza total)
+            $conversacion = Conversacion::where(function ($q) use ($usuarioId, $otroUsuarioId) {
+                    $q->where('usuario1_id', $usuarioId)->where('usuario2_id', $otroUsuarioId);
+                })->orWhere(function ($q) use ($usuarioId, $otroUsuarioId) {
+                    $q->where('usuario1_id', $otroUsuarioId)->where('usuario2_id', $usuarioId);
+                })
+                ->first();
+
+            if ($conversacion) {
+                // Borrar mensajes (incluye legacy sin conversacion_id) y sus fotos
+                $mensajesQuery = Mensaje::where('conversacion_id', $conversacion->id)
+                    ->orWhere(function ($q) use ($usuarioId, $otroUsuarioId) {
+                        $q->whereNull('conversacion_id')
+                            ->where(function ($q2) use ($usuarioId, $otroUsuarioId) {
+                                $q2->where(function ($q3) use ($usuarioId, $otroUsuarioId) {
+                                    $q3->where('emisor_id', $usuarioId)->where('receptor_id', $otroUsuarioId);
+                                })->orWhere(function ($q3) use ($usuarioId, $otroUsuarioId) {
+                                    $q3->where('emisor_id', $otroUsuarioId)->where('receptor_id', $usuarioId);
+                                });
+                            });
+                    });
+
+                $fotoPaths = (clone $mensajesQuery)
+                    ->whereNotNull('foto_path')
+                    ->pluck('foto_path')
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                if (!empty($fotoPaths)) {
+                    Storage::disk('local')->delete($fotoPaths);
+                }
+
+                $mensajesQuery->delete();
+                $conversacion->delete();
+            } else {
+                // Si por algún motivo no existe conversación, igual limpiamos mensajes entre ambos
+                $mensajesQuery = Mensaje::where(function ($q) use ($usuarioId, $otroUsuarioId) {
+                    $q->where('emisor_id', $usuarioId)->where('receptor_id', $otroUsuarioId);
+                })->orWhere(function ($q) use ($usuarioId, $otroUsuarioId) {
+                    $q->where('emisor_id', $otroUsuarioId)->where('receptor_id', $usuarioId);
+                });
+
+                $fotoPaths = (clone $mensajesQuery)
+                    ->whereNotNull('foto_path')
+                    ->pluck('foto_path')
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                if (!empty($fotoPaths)) {
+                    Storage::disk('local')->delete($fotoPaths);
+                }
+
+                $mensajesQuery->delete();
+            }
+
+            // Limpiar cache de match activo (evita permisos stale por ~60s)
+            $ids = [(int) $usuarioId, (int) $otroUsuarioId];
+            sort($ids);
+            Cache::forget("match_activo:{$ids[0]}:{$ids[1]}");
 
             DB::commit();
 
             return response()->json([
                 'success' => true,
-                'message' => 'Match eliminado correctamente',
+                'message' => 'Match y chat eliminados correctamente',
             ]);
 
         } catch (\Exception $e) {

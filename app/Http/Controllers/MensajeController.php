@@ -81,14 +81,16 @@ class MensajeController extends Controller
             ], 403);
         }
 
-        if (!Storage::disk('local')->exists($mensaje->foto_path)) {
+        $disk = Storage::disk('local');
+
+        if (!$disk->exists($mensaje->foto_path)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Archivo no encontrado',
             ], 404);
         }
 
-        $fullPath = storage_path('app/' . $mensaje->foto_path);
+        $fullPath = $disk->path($mensaje->foto_path);
 
         return response()->file($fullPath);
     }

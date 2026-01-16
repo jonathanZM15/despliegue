@@ -13,10 +13,15 @@ class Conversacion extends Model
         'usuario2_id',
         'ultimo_mensaje_id',
         'activa',
+        'bloqueada',
+        'bloqueada_por',
+        'bloqueada_en',
     ];
 
     protected $casts = [
         'activa' => 'boolean',
+        'bloqueada' => 'boolean',
+        'bloqueada_en' => 'datetime',
     ];
 
     // Relaciones
@@ -81,14 +86,26 @@ class Conversacion extends Model
         $ids = [$usuario1Id, $usuario2Id];
         sort($ids);
 
-        return self::firstOrCreate(
-            [
-                'usuario1_id' => $ids[0],
-                'usuario2_id' => $ids[1],
-            ],
-            [
-                'activa' => true,
-            ]
-        );
+        $conv = self::where('usuario1_id', $ids[0])
+            ->where('usuario2_id', $ids[1])
+            ->first();
+
+        if ($conv) {
+            if (!$conv->activa || ($conv->bloqueada ?? false)) {
+                $conv->activa = true;
+                $conv->bloqueada = false;
+                $conv->bloqueada_por = null;
+                $conv->bloqueada_en = null;
+                $conv->save();
+            }
+            return $conv;
+        }
+
+        return self::create([
+            'usuario1_id' => $ids[0],
+            'usuario2_id' => $ids[1],
+            'activa' => true,
+            'bloqueada' => false,
+        ]);
     }
 }

@@ -86,6 +86,8 @@ Route::middleware('user.session')->group(function () {
     Route::get('/conversaciones/no-leidos', [ConversacionController::class, 'contarNoLeidos']);
     Route::get('/conversaciones/{id}', [ConversacionController::class, 'show']);
     Route::post('/conversaciones/{id}/mensaje', [ConversacionController::class, 'enviarMensaje']);
+    Route::post('/conversaciones/{id}/bloquear', [ConversacionController::class, 'bloquear']);
+    Route::post('/conversaciones/{id}/desbloquear', [ConversacionController::class, 'desbloquear']);
 
     // -------- MENSAJES (MEDIA) --------
     Route::get('/mensajes/{id}/foto', [MensajeController::class, 'foto']);

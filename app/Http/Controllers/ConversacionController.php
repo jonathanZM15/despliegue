@@ -11,6 +11,7 @@ use App\Services\NotificacionService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class ConversacionController extends Controller
@@ -57,6 +58,7 @@ class ConversacionController extends Controller
 
                 return [
                     'id' => $conv->id,
+                    'bloqueada' => (bool) ($conv->bloqueada ?? false),
                     'usuario' => [
                         'id' => $otroUsuario->id,
                         'nombre' => $otroUsuario->nombre,
@@ -194,6 +196,7 @@ class ConversacionController extends Controller
                 'conversacion' => [
                     'id' => $conversacion->id,
                     'activa' => $conversacion->activa,
+                    'bloqueada' => (bool) ($conversacion->bloqueada ?? false),
                 ],
                 'usuario' => [
                     'id' => $otroUsuario->id,
@@ -252,6 +255,13 @@ class ConversacionController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'No puedes enviar mensajes en esta conversación',
+            ], 403);
+        }
+
+        if ((bool) ($conversacion->bloqueada ?? false)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Chat bloqueado',
             ], 403);
         }
 
@@ -316,6 +326,76 @@ class ConversacionController extends Controller
                 'es_mio' => true,
                 'leido' => false,
                 'created_at' => $mensaje->created_at->toISOString(),
+            ],
+        ]);
+    }
+
+    /**
+     * Bloquear chat para ambos usuarios.
+     * POST /api/conversaciones/{id}/bloquear
+     */
+    public function bloquear(Request $request, int $id): JsonResponse
+    {
+        $usuarioId = (int) $request->input('usuario_id');
+
+        $conversacion = Conversacion::where('id', $id)
+            ->where(function ($q) use ($usuarioId) {
+                $q->where('usuario1_id', $usuarioId)
+                    ->orWhere('usuario2_id', $usuarioId);
+            })
+            ->first();
+
+        if (!$conversacion || !$conversacion->activa) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conversación no encontrada',
+            ], 404);
+        }
+
+        $conversacion->bloqueada = true;
+        $conversacion->bloqueada_por = $usuarioId;
+        $conversacion->bloqueada_en = now();
+        $conversacion->save();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'bloqueada' => true,
+            ],
+        ]);
+    }
+
+    /**
+     * Desbloquear chat para ambos usuarios.
+     * POST /api/conversaciones/{id}/desbloquear
+     */
+    public function desbloquear(Request $request, int $id): JsonResponse
+    {
+        $usuarioId = (int) $request->input('usuario_id');
+
+        $conversacion = Conversacion::where('id', $id)
+            ->where(function ($q) use ($usuarioId) {
+                $q->where('usuario1_id', $usuarioId)
+                    ->orWhere('usuario2_id', $usuarioId);
+            })
+            ->first();
+
+        if (!$conversacion || !$conversacion->activa) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conversación no encontrada',
+            ], 404);
+        }
+
+        $conversacion->bloqueada = false;
+        $conversacion->bloqueada_por = null;
+        $conversacion->bloqueada_en = null;
+        $conversacion->save();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'bloqueada' => false,
             ],
         ]);
     }
