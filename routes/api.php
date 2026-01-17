@@ -16,6 +16,8 @@ use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\PreferenciasController;
 use App\Http\Controllers\SoporteController;
 use App\Http\Controllers\SupportController;
+use App\Http\Controllers\AdminStatsController;
+use App\Http\Controllers\AdminUsuariosController;
 
 // ============================================================
 // RUTAS PÚBLICAS (sin autenticación)
@@ -145,6 +147,10 @@ Route::middleware('user.session')->group(function () {
     
     // -------- ADMIN (solo administradores) --------
     Route::prefix('admin')->group(function () {
+        Route::middleware('admin')->get('/stats', [AdminStatsController::class, 'stats']);
+        Route::middleware('admin')->get('/usuarios', [AdminUsuariosController::class, 'index']);
+        Route::middleware('admin')->post('/usuarios', [AdminUsuariosController::class, 'store']);
+        Route::middleware('admin')->put('/usuarios/{id}/estado', [AdminUsuariosController::class, 'actualizarEstado']);
         Route::get('/permisos', [PermisoController::class, 'index']);
         Route::get('/usuarios/{id}/permisos', [PermisoController::class, 'permisosDeUsuario']);
         Route::put('/usuarios/{id}/permisos/{permisoId}', [PermisoController::class, 'actualizarPermiso']);

@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Carbon\Carbon;
 
 class AuthController extends Controller
 {
@@ -146,10 +147,22 @@ class AuthController extends Controller
         }
 
         if (!$usuario->esta_activo) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Tu cuenta está desactivada'
-            ], 403);
+            // Suspensión temporal: si ya venció, reactivar y permitir login.
+            if ($usuario->suspendido_hasta && Carbon::now()->greaterThanOrEqualTo($usuario->suspendido_hasta)) {
+                $usuario->esta_activo = true;
+                $usuario->suspendido_hasta = null;
+                $usuario->save();
+            } else {
+                $message = 'Tu cuenta está desactivada';
+                if ($usuario->suspendido_hasta) {
+                    $message = 'Tu cuenta está suspendida hasta ' . Carbon::parse($usuario->suspendido_hasta)->toDateTimeString();
+                }
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $message
+                ], 403);
+            }
         }
 
         // Obtener el rol del usuario (si no tiene, asignar 'usuario' por defecto)
