@@ -22,6 +22,7 @@ class Usuario extends Model
         'fcm_token',
         'esta_activo',
         'en_linea',
+        'ultima_actividad',
         'telefono',
         'codigo_pais_iso',
         'cuenta_verificada',
@@ -66,6 +67,7 @@ class Usuario extends Model
         'longitud' => 'float',
         'esta_activo' => 'boolean',
         'en_linea' => 'boolean',
+        'ultima_actividad' => 'datetime',
         'cuenta_verificada' => 'boolean',
         'codigo_verificacion_expira' => 'datetime',
         'two_factor_enabled' => 'boolean',
@@ -243,5 +245,39 @@ class Usuario extends Model
     public function esSoporte()
     {
         return $this->roles()->where('nombre', 'soporte')->exists();
+    }
+
+    /**
+     * Obtener el estado de conexión del usuario
+     * - 'hidden' = usuario tiene desactivado mostrar_en_linea (privacidad)
+     * - 'online' = en_linea es true (está activo en la app ahora)
+     * - 'away' = última actividad hace menos de 15 minutos
+     * - 'offline' = última actividad hace más de 15 minutos o nunca
+     */
+    public function getEstadoConexion()
+    {
+        // Si el usuario tiene desactivada la opción de mostrar estado en línea
+        // mostrar estado oculto (gris)
+        if (!$this->mostrar_en_linea) {
+            return 'hidden';
+        }
+
+        // Si está marcado como en línea, está online
+        if ($this->en_linea) {
+            return 'online';
+        }
+
+        // Si tiene última actividad registrada
+        if ($this->ultima_actividad) {
+            $minutosDesdeUltimaActividad = now()->diffInMinutes($this->ultima_actividad);
+            
+            // Si hace menos de 15 minutos, está ausente
+            if ($minutosDesdeUltimaActividad <= 15) {
+                return 'away';
+            }
+        }
+
+        // De lo contrario, está desconectado
+        return 'offline';
     }
 }

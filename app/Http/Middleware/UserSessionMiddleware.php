@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use App\Models\Usuario;
 
 class UserSessionMiddleware
 {
@@ -27,6 +28,16 @@ class UserSessionMiddleware
 
         // Pasar usuario_id al controlador
         $request->merge(['usuario_id' => $usuarioId]);
+
+        // Actualizar última actividad del usuario (en background, sin bloquear)
+        try {
+            Usuario::where('id', $usuarioId)->update([
+                'ultima_actividad' => now(),
+                'en_linea' => true,
+            ]);
+        } catch (\Exception $e) {
+            // No bloquear la petición si falla
+        }
 
         return $next($request);
     }

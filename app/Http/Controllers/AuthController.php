@@ -366,6 +366,7 @@ class AuthController extends Controller
                         'ciudad' => $u->ciudad ?? 'No especificada',
                         'foto_url' => $this->getFotoUrl($u->foto),
                         'en_linea' => (bool) ($u->en_linea ?? false),
+                        'estado_conexion' => $u->getEstadoConexion(), // 'online', 'away', 'offline'
                     ];
                 });
 
@@ -953,6 +954,65 @@ class AuthController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error al actualizar like',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Obtener estadísticas de actividad del usuario para el Home
+     * GET /api/usuario/actividad
+     */
+    public function getActivityStats(Request $request)
+    {
+        $usuarioId = $request->usuario_id;
+
+        try {
+            $usuario = Usuario::find($usuarioId);
+            if (!$usuario) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Usuario no encontrado'
+                ], 404);
+            }
+
+            // Contar visitas al perfil (likes recibidos en interacciones, no en publicaciones)
+            $visitasCount = \App\Models\Interaccion::where('usuario_destino_id', $usuarioId)
+                ->where('tipo', 'like')
+                ->count();
+
+            // Contar matches activos
+            $matchesCount = \App\Models\Interaccion::where(function ($query) use ($usuarioId) {
+                $query->where('usuario_origen_id', $usuarioId)
+                    ->orWhere('usuario_destino_id', $usuarioId);
+            })
+                ->where('es_match', true)
+                ->count();
+            
+            // Evitar contar doble (cada match aparece 2 veces)
+            $matchesCount = (int) ceil($matchesCount / 2);
+
+            // Contar chats activos (conversaciones con al menos un mensaje)
+            $chatsCount = \App\Models\Conversacion::where(function ($query) use ($usuarioId) {
+                $query->where('usuario1_id', $usuarioId)
+                    ->orWhere('usuario2_id', $usuarioId);
+            })
+                ->where('activa', true)
+                ->whereHas('mensajes')
+                ->count();
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'visitas' => (int) $visitasCount,
+                    'matches' => (int) $matchesCount,
+                    'chats' => (int) $chatsCount,
+                ]
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener estadísticas de actividad',
                 'error' => $e->getMessage()
             ], 500);
         }

@@ -40,6 +40,9 @@ Route::middleware('user.session')->group(function () {
     Route::patch('/profile', [AuthController::class, 'updateProfile']);
     Route::post('/profile/photo', [AuthController::class, 'updateProfilePhoto']);
     
+    // -------- ACTIVIDAD DEL USUARIO --------
+    Route::get('/usuario/actividad', [AuthController::class, 'getActivityStats']);
+    
     // -------- PUBLICACIONES --------
     Route::post('/publicaciones', [AuthController::class, 'uploadPublication']);
     Route::get('/publicaciones/feed', [AuthController::class, 'getPublicationsFeed']); // Feed de publicaciones
