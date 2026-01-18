@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use App\Models\Usuario;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 class UserSessionMiddleware
 {
@@ -67,12 +68,18 @@ class UserSessionMiddleware
             ], 500);
         }
 
-        // Actualizar última actividad del usuario (en background, sin bloquear)
+        // Actualizar última actividad del usuario (throttled para evitar escrituras constantes)
         try {
-            Usuario::where('id', $usuarioId)->update([
-                'ultima_actividad' => now(),
-                'en_linea' => true,
-            ]);
+            $throttleSeconds = 25;
+            $cacheKey = "user_last_activity_update:{$usuarioId}";
+
+            if (!Cache::has($cacheKey)) {
+                Usuario::where('id', $usuarioId)->update([
+                    'ultima_actividad' => now(),
+                    'en_linea' => true,
+                ]);
+                Cache::put($cacheKey, true, $throttleSeconds);
+            }
         } catch (\Exception $e) {
             // No bloquear la petición si falla
         }
