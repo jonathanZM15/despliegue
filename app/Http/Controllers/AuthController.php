@@ -6,6 +6,7 @@ use App\Models\Usuario;
 use App\Models\UsuarioInteres;
 use App\Models\FotoUsuario;
 use App\Models\PublicacionLike;
+use App\Models\Favorito;
 use App\Services\NotificacionService;
 use App\Services\PermisoService;
 use App\Traits\RetryDatabaseConnection;
@@ -729,8 +730,8 @@ class AuthController extends Controller
             $page = $request->query('page', 1);
             $perPage = $request->query('per_page', 20);
 
-            // Obtener publicaciones de todos los usuarios excepto el actual
-            $query = FotoUsuario::with('usuario')
+            // Obtener publicaciones con eager loading optimizado
+            $query = FotoUsuario::with(['usuario:id,nombre,fecha_nacimiento,ciudad,foto'])
                 ->withCount(['likes', 'comentarios'])
                 ->orderBy('created_at', 'desc');
 
@@ -740,18 +741,35 @@ class AuthController extends Controller
 
             $publicaciones = $query->paginate($perPage, ['*'], 'page', $page);
 
-            $data = $publicaciones->map(function ($foto) use ($viewerId) {
-                $likedByMe = false;
-                $esFavorito = false;
-                if ($viewerId) {
-                    $likedByMe = $foto->likes()->where('usuario_id', $viewerId)->exists();
-                    $esFavorito = $foto->favoritos()->where('usuario_id', $viewerId)->exists();
-                }
+            // Obtener IDs de usuarios para buscar fotos principales en una sola consulta
+            $usuarioIds = $publicaciones->pluck('usuario_id')->unique()->toArray();
+            
+            // Obtener fotos principales de todos los usuarios en una sola consulta
+            $fotosPrincipales = FotoUsuario::whereIn('usuario_id', $usuarioIds)
+                ->where('es_principal', true)
+                ->pluck('ruta_foto', 'usuario_id')
+                ->toArray();
 
+            // Si hay viewerId, obtener likes y favoritos en lote
+            $likedByMeIds = [];
+            $favoritosIds = [];
+            if ($viewerId) {
+                $publicacionIds = $publicaciones->pluck('id')->toArray();
+                
+                $likedByMeIds = PublicacionLike::where('usuario_id', $viewerId)
+                    ->whereIn('foto_usuario_id', $publicacionIds)
+                    ->pluck('foto_usuario_id')
+                    ->toArray();
+                
+                $favoritosIds = Favorito::where('usuario_id', $viewerId)
+                    ->whereIn('foto_usuario_id', $publicacionIds)
+                    ->pluck('foto_usuario_id')
+                    ->toArray();
+            }
+
+            $data = $publicaciones->map(function ($foto) use ($viewerId, $fotosPrincipales, $likedByMeIds, $favoritosIds) {
                 $usuario = $foto->usuario;
-                $fotoPrincipal = FotoUsuario::where('usuario_id', $foto->usuario_id)
-                    ->where('es_principal', true)
-                    ->first();
+                $fotoPrincipal = $fotosPrincipales[$foto->usuario_id] ?? null;
 
                 return [
                     'id' => $foto->id,
@@ -759,14 +777,14 @@ class AuthController extends Controller
                     'descripcion' => $foto->descripcion,
                     'es_principal' => $foto->es_principal,
                     'likes_count' => (int) ($foto->likes_count ?? 0),
-                    'liked_by_me' => (bool) $likedByMe,
+                    'liked_by_me' => in_array($foto->id, $likedByMeIds),
                     'comentarios_count' => (int) ($foto->comentarios_count ?? 0),
-                    'es_favorito' => (bool) $esFavorito,
+                    'es_favorito' => in_array($foto->id, $favoritosIds),
                     'created_at' => $foto->created_at,
                     'usuario' => [
                         'id' => $usuario->id,
                         'nombre' => $usuario->nombre,
-                        'foto_principal' => $fotoPrincipal ? $this->getFotoUrl($fotoPrincipal->ruta_foto) : null,
+                        'foto_principal' => $fotoPrincipal ? $this->getFotoUrl($fotoPrincipal) : null,
                         'edad' => $usuario->fecha_nacimiento 
                             ? \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age 
                             : null,

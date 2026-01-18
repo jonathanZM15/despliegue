@@ -89,6 +89,7 @@ Route::middleware('user.session')->group(function () {
     Route::post('/interacciones/dislike', [InteraccionController::class, 'dislike']);
     Route::get('/interacciones/mis-likes', [InteraccionController::class, 'misLikes']);
     Route::get('/interacciones/mis-matches', [InteraccionController::class, 'misMatches']);
+    Route::get('/interacciones/notificaciones-publicaciones', [InteraccionController::class, 'notificacionesPublicaciones']);
     Route::delete('/interacciones/match/{usuarioId}', [InteraccionController::class, 'unmatch']);
     
     // -------- CONVERSACIONES (CHAT) --------

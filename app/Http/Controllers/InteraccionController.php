@@ -23,6 +23,35 @@ class InteraccionController extends Controller
     }
 
     /**
+     * Helper para generar URL de storage
+     */
+    protected function storageUrl(?string $path): ?string
+    {
+        if (!$path) return null;
+        
+        // Si ya es una URL completa, retornarla
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+        
+        // Generar URL con la IP del request para que funcione desde dispositivos móviles
+        $host = request()->getHost();
+        $port = request()->getPort();
+        $scheme = request()->getScheme();
+        
+        // Si el path ya incluye 'storage/', no duplicarlo
+        $storagePath = str_starts_with($path, 'storage/') ? $path : 'storage/' . $path;
+        
+        // Construir URL base
+        $baseUrl = "{$scheme}://{$host}";
+        if ($port && $port != 80 && $port != 443) {
+            $baseUrl .= ":{$port}";
+        }
+        
+        return "{$baseUrl}/{$storagePath}";
+    }
+
+    /**
      * Dar like a un usuario
      * POST /api/interacciones/like
      */
@@ -207,15 +236,18 @@ class InteraccionController extends Controller
     }
 
     /**
-     * Obtener usuarios que me dieron like (y yo no les he respondido)
+     * Obtener usuarios que me dieron like al PERFIL (y yo no les he respondido)
      * GET /api/interacciones/mis-likes
+     * Likes de perfil Y de publicaciones - para la sección de Matches
+     * Todos los likes pueden generar match
      */
     public function misLikes(Request $request): JsonResponse
     {
         $usuarioId = $request->input('usuario_id');
+        $resultado = collect();
 
-        // Likes recibidos donde yo NO he interactuado aún
-        $likes = Interaccion::where('usuario_destino_id', $usuarioId)
+        // 1. Likes de PERFIL recibidos donde yo NO he interactuado aún
+        $likesPerfil = Interaccion::where('usuario_destino_id', $usuarioId)
             ->where('tipo', 'like')
             ->where('es_match', false)
             ->whereNotExists(function ($query) use ($usuarioId) {
@@ -224,34 +256,174 @@ class InteraccionController extends Controller
                     ->whereColumn('i2.usuario_destino_id', 'interacciones.usuario_origen_id')
                     ->where('i2.usuario_origen_id', $usuarioId);
             })
-            ->with('usuarioOrigen:id,nombre,foto,biografia,ciudad')
+            ->with('usuarioOrigen:id,nombre,foto,biografia,ciudad,fecha_nacimiento')
             ->orderBy('created_at', 'desc')
             ->get();
 
+        foreach ($likesPerfil as $like) {
+            $usuario = $like->usuarioOrigen;
+            if (!$usuario) continue;
+            $resultado->push([
+                'id' => $like->id,
+                'tipo' => 'perfil',
+                'usuario' => [
+                    'id' => $usuario->id,
+                    'nombre' => $usuario->nombre,
+                    'foto' => $usuario->foto,
+                    'foto_url' => $this->storageUrl($usuario->foto),
+                    'biografia' => $usuario->biografia,
+                    'ciudad' => $usuario->ciudad,
+                    'edad' => $usuario->fecha_nacimiento 
+                        ? \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age 
+                        : null,
+                ],
+                'publicacion_foto' => null,
+                'fecha' => $like->created_at->toISOString(),
+                'tiempo_relativo' => $like->created_at->diffForHumans(),
+            ]);
+        }
+
+        // 2. Likes de PUBLICACIONES recibidos
+        // Obtener IDs de usuarios con los que YA tengo interacción (para excluirlos)
+        $usuariosYaInteractuados = Interaccion::where('usuario_origen_id', $usuarioId)
+            ->pluck('usuario_destino_id')
+            ->toArray();
+
+        $likesPublicaciones = \App\Models\PublicacionLike::join('fotos_usuarios', 'publicacion_likes.foto_usuario_id', '=', 'fotos_usuarios.id')
+            ->where('fotos_usuarios.usuario_id', $usuarioId)
+            ->where('publicacion_likes.usuario_id', '!=', $usuarioId)
+            ->whereNotIn('publicacion_likes.usuario_id', $usuariosYaInteractuados)
+            ->select('publicacion_likes.*', 'fotos_usuarios.ruta_foto as publicacion_foto')
+            ->with(['usuario:id,nombre,foto,biografia,ciudad,fecha_nacimiento'])
+            ->orderBy('publicacion_likes.created_at', 'desc')
+            ->get()
+            ->unique('usuario_id'); // Un like por usuario (no repetir si dio like a múltiples fotos)
+
+        foreach ($likesPublicaciones as $like) {
+            $usuario = $like->usuario;
+            if (!$usuario) continue;
+            
+            // Evitar duplicados si ya tienen like de perfil
+            $yaEnResultado = $resultado->contains(function ($item) use ($usuario) {
+                return $item['usuario']['id'] === $usuario->id;
+            });
+            if ($yaEnResultado) continue;
+
+            $resultado->push([
+                'id' => 'pub_' . $like->id,
+                'tipo' => 'publicacion',
+                'usuario' => [
+                    'id' => $usuario->id,
+                    'nombre' => $usuario->nombre,
+                    'foto' => $usuario->foto,
+                    'foto_url' => $this->storageUrl($usuario->foto),
+                    'biografia' => $usuario->biografia ?? null,
+                    'ciudad' => $usuario->ciudad ?? null,
+                    'edad' => $usuario->fecha_nacimiento 
+                        ? \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age 
+                        : null,
+                ],
+                'publicacion_foto' => $this->storageUrl($like->publicacion_foto),
+                'fecha' => $like->created_at->toISOString(),
+                'tiempo_relativo' => $like->created_at->diffForHumans(),
+            ]);
+        }
+
+        // Ordenar por fecha (más recientes primero)
+        $resultado = $resultado->sortByDesc('fecha')->values();
+
         return response()->json([
             'success' => true,
-            'data' => $likes->map(function ($like) {
-                return [
-                    'id' => $like->id,
-                    'usuario' => [
-                        'id' => $like->usuarioOrigen->id,
-                        'nombre' => $like->usuarioOrigen->nombre,
-                        'foto' => $like->usuarioOrigen->foto,
-                        'foto_url' => $this->storageUrl($like->usuarioOrigen->foto),
-                        'biografia' => $like->usuarioOrigen->biografia,
-                        'ciudad' => $like->usuarioOrigen->ciudad,
-                    ],
-                    'fecha' => $like->created_at->toISOString(),
-                    'tiempo_relativo' => $like->created_at->diffForHumans(),
-                ];
-            }),
-            'count' => $likes->count(),
+            'data' => $resultado,
+            'count' => $resultado->count(),
+        ]);
+    }
+
+    /**
+     * Obtener notificaciones de interacciones con publicaciones
+     * GET /api/interacciones/notificaciones-publicaciones
+     * Solo favoritos y comentarios (informativo, sin opción de match)
+     */
+    public function notificacionesPublicaciones(Request $request): JsonResponse
+    {
+        $usuarioId = $request->input('usuario_id');
+        $limit = $request->input('limit', 50);
+
+        $resultado = collect();
+
+        // 1. Favoritos en mis publicaciones
+        $favoritosPublicaciones = \App\Models\Favorito::join('fotos_usuarios', 'favoritos.foto_usuario_id', '=', 'fotos_usuarios.id')
+            ->where('fotos_usuarios.usuario_id', $usuarioId)
+            ->where('favoritos.usuario_id', '!=', $usuarioId)
+            ->select('favoritos.*', 'fotos_usuarios.ruta_foto as publicacion_foto')
+            ->with(['usuario:id,nombre,foto'])
+            ->orderBy('favoritos.created_at', 'desc')
+            ->limit($limit)
+            ->get();
+
+        foreach ($favoritosPublicaciones as $fav) {
+            if (!$fav->usuario) continue;
+            $resultado->push([
+                'id' => 'fav_' . $fav->id,
+                'tipo' => 'favorito',
+                'icono' => 'bookmark',
+                'color' => '#f59e0b',
+                'mensaje' => 'guardó tu publicación en favoritos',
+                'usuario' => [
+                    'id' => $fav->usuario->id,
+                    'nombre' => $fav->usuario->nombre,
+                    'foto_url' => $this->storageUrl($fav->usuario->foto),
+                ],
+                'publicacion_foto' => $this->storageUrl($fav->publicacion_foto),
+                'fecha' => $fav->created_at->toISOString(),
+                'tiempo_relativo' => $fav->created_at->diffForHumans(),
+            ]);
+        }
+
+        // 2. Comentarios en mis publicaciones
+        $comentariosPublicaciones = \App\Models\Comentario::join('fotos_usuarios', 'comentarios.foto_usuario_id', '=', 'fotos_usuarios.id')
+            ->where('fotos_usuarios.usuario_id', $usuarioId)
+            ->where('comentarios.usuario_id', '!=', $usuarioId)
+            ->select('comentarios.*', 'fotos_usuarios.ruta_foto as publicacion_foto')
+            ->with(['usuario:id,nombre,foto'])
+            ->orderBy('comentarios.created_at', 'desc')
+            ->limit($limit)
+            ->get();
+
+        foreach ($comentariosPublicaciones as $comentario) {
+            if (!$comentario->usuario) continue;
+            $resultado->push([
+                'id' => 'com_' . $comentario->id,
+                'tipo' => 'comentario',
+                'icono' => 'chatbubble',
+                'color' => '#667eea',
+                'mensaje' => 'comentó tu publicación',
+                'contenido' => mb_substr($comentario->contenido, 0, 50) . (mb_strlen($comentario->contenido) > 50 ? '...' : ''),
+                'usuario' => [
+                    'id' => $comentario->usuario->id,
+                    'nombre' => $comentario->usuario->nombre,
+                    'foto_url' => $this->storageUrl($comentario->usuario->foto),
+                ],
+                'publicacion_foto' => $this->storageUrl($comentario->publicacion_foto),
+                'fecha' => $comentario->created_at->toISOString(),
+                'tiempo_relativo' => $comentario->created_at->diffForHumans(),
+            ]);
+        }
+
+        // Ordenar todo por fecha (más recientes primero)
+        $resultado = $resultado->sortByDesc('fecha')->values()->take($limit);
+
+        return response()->json([
+            'success' => true,
+            'data' => $resultado,
+            'count' => $resultado->count(),
         ]);
     }
 
     /**
      * Obtener mis matches
      * GET /api/interacciones/mis-matches
+     * OPTIMIZADO: Una sola consulta para conversaciones
      */
     public function misMatches(Request $request): JsonResponse
     {
@@ -260,30 +432,38 @@ class InteraccionController extends Controller
         // Matches donde yo di like
         $matchesOrigen = Interaccion::where('usuario_origen_id', $usuarioId)
             ->where('es_match', true)
-            ->with('usuarioDestino:id,nombre,foto,biografia,ciudad')
+            ->with('usuarioDestino:id,nombre,foto,biografia,ciudad,fecha_nacimiento')
             ->get()
             ->map(fn($m) => $m->usuarioDestino);
 
         // Matches donde yo recibí like
         $matchesDestino = Interaccion::where('usuario_destino_id', $usuarioId)
             ->where('es_match', true)
-            ->with('usuarioOrigen:id,nombre,foto,biografia,ciudad')
+            ->with('usuarioOrigen:id,nombre,foto,biografia,ciudad,fecha_nacimiento')
             ->get()
             ->map(fn($m) => $m->usuarioOrigen);
 
         // Unir y eliminar duplicados
         $matches = $matchesOrigen->merge($matchesDestino)->unique('id');
+        
+        // Obtener TODAS las conversaciones del usuario en una sola consulta
+        $matchIds = $matches->pluck('id')->toArray();
+        $conversaciones = Conversacion::where(function ($q) use ($usuarioId, $matchIds) {
+            $q->where('usuario1_id', $usuarioId)->whereIn('usuario2_id', $matchIds);
+        })->orWhere(function ($q) use ($usuarioId, $matchIds) {
+            $q->whereIn('usuario1_id', $matchIds)->where('usuario2_id', $usuarioId);
+        })->get();
+        
+        // Crear mapa de usuario_id -> conversacion_id
+        $conversacionMap = [];
+        foreach ($conversaciones as $conv) {
+            $otroId = $conv->usuario1_id == $usuarioId ? $conv->usuario2_id : $conv->usuario1_id;
+            $conversacionMap[$otroId] = $conv->id;
+        }
 
         return response()->json([
             'success' => true,
-            'data' => $matches->map(function ($usuario) use ($usuarioId) {
-                // Obtener conversación con este match
-                $conversacion = Conversacion::where(function ($q) use ($usuarioId, $usuario) {
-                    $q->where('usuario1_id', $usuarioId)->where('usuario2_id', $usuario->id);
-                })->orWhere(function ($q) use ($usuarioId, $usuario) {
-                    $q->where('usuario1_id', $usuario->id)->where('usuario2_id', $usuarioId);
-                })->first();
-
+            'data' => $matches->map(function ($usuario) use ($usuarioId, $conversacionMap) {
                 return [
                     'id' => $usuario->id,
                     'nombre' => $usuario->nombre,
@@ -291,7 +471,10 @@ class InteraccionController extends Controller
                     'foto_url' => $this->storageUrl($usuario->foto),
                     'biografia' => $usuario->biografia,
                     'ciudad' => $usuario->ciudad,
-                    'conversacion_id' => $conversacion?->id,
+                    'edad' => $usuario->fecha_nacimiento 
+                        ? \Carbon\Carbon::parse($usuario->fecha_nacimiento)->age 
+                        : null,
+                    'conversacion_id' => $conversacionMap[$usuario->id] ?? null,
                 ];
             })->values(),
             'count' => $matches->count(),
