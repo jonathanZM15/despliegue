@@ -11,10 +11,13 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('reportes', function (Blueprint $table) {
-            // Modificar el enum de estado para incluir más opciones
-            $table->dropColumn('estado');
-        });
+
+        // Solo eliminar la columna 'estado' si existe
+        if (Schema::hasColumn('reportes', 'estado')) {
+            Schema::table('reportes', function (Blueprint $table) {
+                $table->dropColumn('estado');
+            });
+        }
 
         Schema::table('reportes', function (Blueprint $table) {
             $table->enum('estado', ['pendiente', 'en_revision', 'resuelto', 'rechazado'])->default('pendiente')->after('descripcion');
