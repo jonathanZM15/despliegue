@@ -604,29 +604,39 @@ class AuthController extends Controller
                 ], 404);
             }
 
-            // Eliminar foto anterior si existe
-            if ($usuario->foto && Storage::disk('public')->exists($usuario->foto)) {
-                Storage::disk('public')->delete($usuario->foto);
+            // Subir la nueva foto a Cloudinary
+            $foto = $request->file('foto');
+            $cloudinaryUpload = \CloudinaryLabs\CloudinaryLaravel\Facades\Cloudinary::upload($foto->getRealPath(), [
+                'folder' => 'tamats/perfiles',
+                'public_id' => 'perfil_' . $usuarioId . '_' . time(),
+                'overwrite' => true,
+                'resource_type' => 'image',
+            ]);
+            $secureUrl = $cloudinaryUpload->getSecurePath();
+
+            // Eliminar foto anterior de Cloudinary si existe y es una URL de Cloudinary
+            if ($usuario->foto && str_contains($usuario->foto, 'res.cloudinary.com')) {
+                try {
+                    $publicId = null;
+                    $matches = [];
+                    if (preg_match('#/tamats/perfiles/([^./]+)#', $usuario->foto, $matches)) {
+                        $publicId = 'tamats/perfiles/' . $matches[1];
+                    }
+                    if ($publicId) {
+                        \CloudinaryLabs\CloudinaryLaravel\Facades\Cloudinary::destroy($publicId);
+                    }
+                } catch (\Exception $ex) {}
             }
 
-            // Guardar nueva foto
-            $foto = $request->file('foto');
-            $nombreArchivo = 'perfil_' . $usuarioId . '_' . time() . '.' . $foto->getClientOriginalExtension();
-            $path = $foto->storeAs('fotos_perfil', $nombreArchivo, 'public');
-
-            // Actualizar usuario con la nueva ruta de la foto
-            $usuario->foto = $path;
+            // Guardar la URL de Cloudinary en la base de datos
+            $usuario->foto = $secureUrl;
             $usuario->save();
-
-            // Generar URL completa de la foto usando la IP del request
-            $fotoUrl = $this->getFotoUrl($path);
 
             return response()->json([
                 'success' => true,
                 'message' => 'Foto de perfil actualizada exitosamente',
                 'data' => [
-                    'foto_url' => $fotoUrl,
-                    'foto_path' => $path
+                    'foto_url' => $secureUrl,
                 ]
             ], 200);
 
@@ -678,10 +688,15 @@ class AuthController extends Controller
                 ], 404);
             }
 
-            // Guardar la foto
+            // Subir la foto a Cloudinary
             $foto = $request->file('foto');
-            $nombreArchivo = 'pub_' . $usuarioId . '_' . time() . '.' . $foto->getClientOriginalExtension();
-            $path = $foto->storeAs('publicaciones', $nombreArchivo, 'public');
+            $cloudinaryUpload = \CloudinaryLabs\CloudinaryLaravel\Facades\Cloudinary::upload($foto->getRealPath(), [
+                'folder' => 'tamats/publicaciones',
+                'public_id' => 'pub_' . $usuarioId . '_' . time(),
+                'overwrite' => true,
+                'resource_type' => 'image',
+            ]);
+            $secureUrl = $cloudinaryUpload->getSecurePath();
 
             // Obtener el último orden
             $ultimoOrden = FotoUsuario::where('usuario_id', $usuarioId)->max('orden') ?? 0;
@@ -689,22 +704,19 @@ class AuthController extends Controller
             // Crear registro en fotos_usuarios
             $fotoUsuario = FotoUsuario::create([
                 'usuario_id' => $usuarioId,
-                'ruta_foto' => $path,
+                'ruta_foto' => $secureUrl,
                 'es_principal' => false,
                 'orden' => $ultimoOrden + 1,
                 'descripcion' => $request->descripcion ?? null
             ]);
-
-            // Generar URL completa
-            $fotoUrl = $this->getFotoUrl($path);
 
             return response()->json([
                 'success' => true,
                 'message' => 'Publicación subida exitosamente',
                 'data' => [
                     'id' => $fotoUsuario->id,
-                    'foto_url' => $fotoUrl,
-                    'foto_path' => $path,
+                    'foto_url' => $secureUrl,
+                    'foto_path' => $secureUrl,
                     'descripcion' => $fotoUsuario->descripcion,
                     'created_at' => $fotoUsuario->created_at
                 ]

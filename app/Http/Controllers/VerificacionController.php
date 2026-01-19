@@ -49,6 +49,8 @@ class VerificacionController extends Controller
 
         // Enviar correo con el código
         try {
+            \Log::info("Intentando enviar código de verificación a: {$usuario->correo}");
+            
             Mail::send([], [], function ($message) use ($usuario, $codigo) {
                 $message->to($usuario->correo)
                     ->subject('🔐 Código de Verificación - TAMATS')
@@ -73,17 +75,24 @@ class VerificacionController extends Controller
                     ");
             });
 
+            \Log::info("Código de verificación enviado exitosamente a: {$usuario->correo}");
+
             return response()->json([
                 'success' => true,
                 'message' => 'Código enviado a tu correo electrónico',
-                'correo_parcial' => $this->ocultarCorreo($usuario->correo)
+                'correo_parcial' => $this->ocultarCorreo($usuario->correo),
+                'debug_codigo' => config('app.debug') ? $codigo : null,
             ]);
 
         } catch (\Exception $e) {
+            \Log::error("Error enviando código de verificación a {$usuario->correo}: " . $e->getMessage());
+            \Log::error('Stack trace: ' . $e->getTraceAsString());
+            
             return response()->json([
                 'success' => false,
                 'message' => 'Error al enviar el correo. Intenta de nuevo.',
-                'error' => config('app.debug') ? $e->getMessage() : null
+                'error' => config('app.debug') ? $e->getMessage() : null,
+                'debug_codigo' => config('app.debug') ? $codigo : null,
             ], 500);
         }
     }

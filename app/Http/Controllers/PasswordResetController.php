@@ -61,7 +61,10 @@ class PasswordResetController extends Controller
                     'expires_at' => now()->addMinutes(5),
                 ]);
 
-                // Enviar correo con el código
+                // Enviar correo con el código de forma síncrona
+                $correoEnviado = false;
+                $errorCorreo = null;
+                
                 try {
                     Mail::send('emails.password_reset', [
                         'nombre' => $usuario->nombre,
@@ -70,8 +73,22 @@ class PasswordResetController extends Controller
                         $message->to($request->correo)
                             ->subject('🔐 Código de recuperación - TAMATS');
                     });
+                    $correoEnviado = true;
+                    \Log::info("Correo de recuperación enviado a: {$request->correo}");
                 } catch (\Exception $e) {
+                    $errorCorreo = $e->getMessage();
                     \Log::error('Error enviando correo de recuperación: ' . $e->getMessage());
+                    \Log::error('Stack trace: ' . $e->getTraceAsString());
+                }
+
+                // Si no se pudo enviar el correo, devolver error
+                if (!$correoEnviado) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'No se pudo enviar el correo. Intenta de nuevo.',
+                        'debug_error' => config('app.debug') ? $errorCorreo : null,
+                        'debug_codigo' => config('app.debug') ? $codigo : null,
+                    ], 500);
                 }
 
                 return response()->json([
